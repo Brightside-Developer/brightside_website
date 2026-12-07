@@ -1,13 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState } from 'react';
 import { 
-  FaHeartPulse, 
-  FaFileInvoiceDollar, 
-  FaBuildingColumns, 
-  FaReceipt, 
   FaShieldHalved,
   FaCheck,
   FaXmark,
@@ -17,13 +11,10 @@ import {
   FaCreditCard,
   FaRegCommentDots,
   FaCircleCheck,
-  FaChevronRight,
-  FaCircleXmark,
-  FaPercent,
   FaCircleInfo
 } from 'react-icons/fa6';
 
-import PageHero from '@/components/PageHero';
+import { EditorialHero, IntroBlock, QuoteBand, NumberedList, ThreeUp, CTABand, Button, TextLink } from '@/components/Editorial';
 import RevealOnScroll from '@/components/RevealOnScroll';
 import SectionHeader from '@/components/SectionHeader';
 
@@ -39,10 +30,6 @@ export default function MedicalFinances() {
   // Plan Selection State
   const [selectedPlan, setSelectedPlan] = useState<PlanType>('HMO');
 
-  // Sticky Nav Active Tab Scroll Tracking
-  const [activeTab, setActiveTab] = useState<string>('insurance');
-  const isManualScrolling = useRef(false);
-
   // Bill Checklist State
   const [checkedItems, setCheckedItems] = useState<number[]>([0]); // Default first checked
 
@@ -57,13 +44,13 @@ export default function MedicalFinances() {
     ? 'Start here — this covers your deductible in an emergency' 
     : 'Your out-of-pocket max — the worst-case scenario fully covered';
 
-  // Navigation Items
-  const navSections = [
-    { id: 'insurance', label: 'Health Insurance', icon: <FaHeartPulse /> },
-    { id: 'debt', label: 'Medical Debt', icon: <FaFileInvoiceDollar /> },
-    { id: 'hsa', label: 'HSA & FSA', icon: <FaBuildingColumns /> },
-    { id: 'hospital', label: 'Hospital Bills', icon: <FaReceipt /> },
-    { id: 'emergency', label: 'Emergency Savings', icon: <FaShieldHalved /> },
+  // Topics covered on this page (rendered as the numbered index)
+  const topics = [
+    { id: 'insurance', title: 'Health Insurance Basics', desc: 'HMO vs. PPO vs. HDHP, the key terms on every plan, and how to choose the right one.' },
+    { id: 'debt', title: 'Managing Medical Debt', desc: 'A step-by-step blueprint for disputing a large bill, and the rights you have as a patient.' },
+    { id: 'hsa', title: 'HSA & FSA Accounts', desc: 'How tax-free healthcare accounts work, how they differ, and what expenses qualify.' },
+    { id: 'hospital', title: 'Navigating Hospital Bills', desc: 'An interactive audit checklist and negotiation strategies that actually work.' },
+    { id: 'emergency', title: 'Medical Emergency Funds', desc: 'Calculate how much to set aside, and build a safety net for unexpected care.' },
   ];
 
   // Key Terms
@@ -132,44 +119,9 @@ export default function MedicalFinances() {
     }
   ];
 
-  // Scroll active tab detection
-  useEffect(() => {
-    const handleScroll = () => {
-      if (isManualScrolling.current) return;
-      const scrollPosition = window.scrollY + 160;
-
-      for (const section of navSections) {
-        const el = document.getElementById(section.id);
-        if (el) {
-          const top = el.offsetTop;
-          const height = el.offsetHeight;
-          if (scrollPosition >= top && scrollPosition < top + height) {
-            setActiveTab(section.id);
-            break;
-          }
-        }
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
   const scrollToSection = (id: string) => {
-    isManualScrolling.current = true;
-    setActiveTab(id);
     const el = document.getElementById(id);
-    if (el) {
-      const topOffset = el.offsetTop - 140;
-      window.scrollTo({
-        top: topOffset,
-        behavior: 'smooth'
-      });
-    }
-    // Release lock after scroll completes
-    setTimeout(() => {
-      isManualScrolling.current = false;
-    }, 800);
+    if (el) window.scrollTo({ top: el.offsetTop - 110, behavior: 'smooth' });
   };
 
   const toggleCheck = (idx: number) => {
@@ -182,56 +134,50 @@ export default function MedicalFinances() {
 
   return (
     <div className="flex flex-col">
-      {/* Page Hero */}
-      <PageHero
-        eyebrow="Medical Financial Literacy"
-        title={<>Healthcare shouldn&apos;t cost you <em className="text-rust dark:text-mint">everything</em></>}
-        description="Medical debt is the #1 cause of personal bankruptcy in America. Learn how to understand your coverage, dispute incorrect bills, leverage tax-free healthcare accounts, and build a robust medical safety net."
+      <EditorialHero
+        eyebrow="Medical financial literacy"
+        title={<>Healthcare shouldn&apos;t cost you everything.</>}
+        subtitle="Understand your coverage, dispute incorrect bills, use tax-free healthcare accounts, and build a medical safety net."
+        actions={<Button href="#topics" variant="light">Start learning →</Button>}
       />
 
-      {/* Sticky Sub Nav */}
-      <div className="sticky top-[72px] z-40 bg-white/90 dark:bg-charcoal/90 backdrop-blur-md border-b border-primary/5 dark:border-mint/10 py-1 transition-all duration-200">
-        <div className="max-w-[1100px] mx-auto px-6 md:px-16 flex gap-2 overflow-x-auto no-scrollbar scroll-smooth">
-          {navSections.map((sect) => (
-            <button
-              key={sect.id}
-              onClick={() => scrollToSection(sect.id)}
-              className={`flex items-center gap-2 py-3.5 px-4 font-sans text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-all duration-200 border-b-2 cursor-pointer ${
-                activeTab === sect.id
-                  ? 'text-primary border-rust dark:text-cream dark:border-mint font-bold'
-                  : 'text-gray-400 border-transparent hover:text-primary dark:hover:text-cream'
-              }`}
-            >
-              {sect.icon}
-              <span>{sect.label}</span>
-            </button>
+      <IntroBlock eyebrow="Why it matters" title={<>Medical debt is the #1 cause of personal bankruptcy in America.</>}>
+        <p>
+          Health insurance is confusing by design, and a single unexpected bill can undo years of careful saving.
+          Most people never learn how their plan works until they&apos;re already facing a bill they can&apos;t pay.
+        </p>
+        <p>
+          The good news: most of it is learnable. Knowing a few key terms, your rights as a patient, and how to
+          read an itemized bill can save you thousands of dollars.
+        </p>
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-8 pt-6 border-t border-primary/15 dark:border-mint/15">
+          {[
+              { val: '1 in 5', label: 'Americans has medical debt' },
+              { val: '$2,500', label: 'Avg. unexpected medical bill' },
+              { val: '67%', label: 'Bankruptcies tied to health costs' },
+              { val: '$0', label: 'Cost to dispute a bill' },
+            ].map((s) => (
+            <div key={s.label}>
+              <dt className="font-serif font-black text-[2.4rem] leading-none text-primary dark:text-[#e8f0e0]">{s.val}</dt>
+              <dd className="mt-2 font-mono text-[10.5px] tracking-[0.14em] uppercase text-[#7a8577] dark:text-[#7d9276]">{s.label}</dd>
+            </div>
           ))}
-        </div>
-      </div>
+        </dl>
+      </IntroBlock>
 
-      {/* Stat Strip */}
-      <div className="bg-rust dark:bg-[#111511] text-cream dark:text-mint py-6 px-6 md:px-16 border-b border-white/5 dark:border-mint/5 transition-colors duration-200">
-        <div className="max-w-[1100px] mx-auto grid grid-cols-2 md:grid-cols-4 gap-6 items-center text-center">
-          <div className="flex flex-col">
-            <span className="font-serif text-3xl font-black md:text-4xl text-white dark:text-cream">1 in 5</span>
-            <span className="text-[10px] md:text-xs uppercase tracking-wider text-cream/70 dark:text-mint/70 mt-1">Americans has medical debt</span>
-          </div>
-          <div className="hidden md:block w-px h-12 bg-white/20 dark:bg-mint/15 mx-auto"></div>
-          <div className="flex flex-col">
-            <span className="font-serif text-3xl font-black md:text-4xl text-white dark:text-cream">$2,500</span>
-            <span className="text-[10px] md:text-xs uppercase tracking-wider text-cream/70 dark:text-mint/70 mt-1">Avg unexpected medical bill</span>
-          </div>
-          <div className="hidden md:block w-px h-12 bg-white/20 dark:bg-mint/15 mx-auto"></div>
-          <div className="flex flex-col font-sans">
-            <span className="font-serif text-3xl font-black md:text-4xl text-white dark:text-cream">67%</span>
-            <span className="text-[10px] md:text-xs uppercase tracking-wider text-cream/70 dark:text-mint/70 mt-1">Bankruptcies tied to health costs</span>
-          </div>
-          <div className="hidden md:block w-px h-12 bg-white/20 dark:bg-mint/15 mx-auto"></div>
-          <div className="flex flex-col">
-            <span className="font-serif text-3xl font-black md:text-4xl text-white dark:text-cream">$0</span>
-            <span className="text-[10px] md:text-xs uppercase tracking-wider text-cream/70 dark:text-mint/70 mt-1">Cost to dispute a bill</span>
-          </div>
-        </div>
+      <QuoteBand
+        quote={<>You have the right to an itemized bill, and it costs nothing to dispute a charge that looks wrong.</>}
+        attribution="Know your rights as a patient"
+      />
+
+      <div id="topics" className="scroll-mt-24">
+        <NumberedList
+          eyebrow={<><span className="font-bold">WHAT</span> we cover</>}
+          title="Five topics that protect your wallet."
+          lead="Work through them in order, or jump straight to the one you need right now."
+          items={topics.map((t) => ({ title: t.title, desc: t.desc, onClick: () => scrollToSection(t.id) }))}
+          footnote="This page is for educational purposes only and is not medical, legal, or tax advice."
+        />
       </div>
 
       {/* HEALTH INSURANCE SECTION */}
@@ -983,6 +929,28 @@ export default function MedicalFinances() {
           </div>
         </div>
       </section>
+
+      <ThreeUp
+        eyebrow="Putting it into practice"
+        title="What this feels like."
+        items={[
+          { title: 'Fewer surprises', desc: 'You know what your plan covers, what you\'ll owe, and what to ask before you book care.' },
+          { title: 'Confidence at the billing desk', desc: 'You can read an itemized bill, spot errors, and negotiate, instead of just paying whatever arrives.' },
+          { title: 'A real safety net', desc: 'An emergency fund sized to your deductible means a hospital visit is a setback, not a crisis.' },
+        ]}
+      />
+
+      <CTABand
+        eyebrow="Keep learning"
+        title="Build the rest of your financial foundation."
+        text="Medical finances are one part of the picture. Explore our free courses on budgeting, credit, and investing."
+        actions={
+          <>
+            <Button href="/courses" variant="light">Explore courses →</Button>
+            <TextLink href="/about" light>About Brightside</TextLink>
+          </>
+        }
+      />
 
     </div>
   );

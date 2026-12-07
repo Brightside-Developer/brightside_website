@@ -87,3 +87,11 @@ The navbar uses Framer Motion. **Do not use Tailwind's `left-1/2 -translate-x-1/
 ### Stock price updater (Python)
 
 `scripts/update_prices.py` runs a continuous loop using `yfinance` + `yahoo_fin`. It polls all NYSE/NASDAQ tickers in batches of 50, upserts into Supabase `stocks`, and once per day after market close (3 PM CST) appends closing prices to `stock_history`. Requires `scripts/.env` with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Use `scripts/run_updater.sh` to launch with the managed virtualenv.
+
+### Simulator subdomain
+
+The simulator is served at `simulator.brightsidefinance.org` from this same app. `src/proxy.ts` (Next 16's renamed middleware) rewrites that host's `/` to `/simulator`, redirects its other paths to `www`, and redirects `www…/simulator` to the subdomain. Localhost and Vercel preview hosts are untouched. Link to the simulator with `SIMULATOR_URL` from `src/lib/site.ts` (it is `/simulator` in dev). On `*.brightsidefinance.org` the Supabase session is kept in chunked cookies scoped to the root domain (`src/lib/supabase.ts`), so login carries across subdomains. Sign-in from the simulator uses `/auth?next=simulator`.
+
+### Editorial layout
+
+Home, Medical and Partnerships use the shared section blocks in `src/components/Editorial.tsx`: `EditorialHero`, `IntroBlock`, `QuoteBand`, `NumberedList`, `Split`, `ThreeUp`, `FAQ` and `CTABand`. Each follows the pattern eyebrow, then serif headline, then short body.

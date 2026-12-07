@@ -3,6 +3,7 @@
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { postAuthDestination } from '@/lib/site';
 
 function CallbackHandler() {
   const router = useRouter();
@@ -10,12 +11,19 @@ function CallbackHandler() {
 
   useEffect(() => {
     const code = searchParams.get('code');
+    const next = sessionStorage.getItem('authNext');
+    sessionStorage.removeItem('authNext');
+    const done = () => {
+      const dest = postAuthDestination(next);
+      if (dest.startsWith('http')) window.location.href = dest;
+      else router.replace(dest);
+    };
     if (code) {
       supabase.auth.exchangeCodeForSession(code)
-        .then(() => router.replace('/'))
+        .then(done)
         .catch(() => router.replace('/auth'));
     } else {
-      router.replace('/');
+      done();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

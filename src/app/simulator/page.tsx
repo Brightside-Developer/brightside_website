@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { SIMULATOR_AUTH_URL } from '@/lib/site';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
@@ -1146,7 +1147,7 @@ export default function Simulator() {
               Create a free account to practice with $100,000 in virtual buying power.
             </p>
             <Link
-              href="/auth"
+              href={SIMULATOR_AUTH_URL}
               className="bg-primary hover:bg-primary-light dark:bg-primary-light dark:hover:bg-sage text-cream font-bold px-8 py-3.5 rounded-full transition-all shadow-md text-sm inline-block"
             >
               Log In / Sign Up
@@ -1743,7 +1744,7 @@ export default function Simulator() {
               {!user && (
                 <div className="absolute inset-0 bg-white/80 dark:bg-[#242924]/85 backdrop-blur-[3px] rounded-xl flex flex-col items-center justify-center z-10 gap-2">
                   <span className="text-xs font-bold text-primary dark:text-[#e8f0e0]">Log in to trade</span>
-                  <Link href="/auth" className="bg-primary hover:bg-primary-light dark:bg-primary-light text-cream font-bold px-5 py-2 rounded-full text-xs transition-all">Sign In</Link>
+                  <Link href={SIMULATOR_AUTH_URL} className="bg-primary hover:bg-primary-light dark:bg-primary-light text-cream font-bold px-5 py-2 rounded-full text-xs transition-all">Sign In</Link>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2">
@@ -1956,7 +1957,7 @@ export default function Simulator() {
                       )}
 
                       {!user ? (
-                        <Link href="/auth" className="bg-primary hover:bg-primary-light text-cream font-bold px-8 py-3.5 rounded-full text-sm inline-block transition-all shadow-md">
+                        <Link href={SIMULATOR_AUTH_URL} className="bg-primary hover:bg-primary-light text-cream font-bold px-8 py-3.5 rounded-full text-sm inline-block transition-all shadow-md">
                           Log In to Join
                         </Link>
                       ) : getCompStatus(competition) === 'ended' ? (

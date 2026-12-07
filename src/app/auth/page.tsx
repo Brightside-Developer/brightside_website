@@ -4,6 +4,10 @@ import { useState, useEffect, useContext } from 'react';
 import { supabase } from '@/lib/supabase';
 import { AuthContext } from '@/contexts/AuthContext';
 import Link from 'next/link';
+import { postAuthDestination } from '@/lib/site';
+
+const getNextParam = () =>
+  typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('next');
 
 export default function AuthPage() {
   const { user, authLoading } = useContext(AuthContext);
@@ -73,6 +77,10 @@ export default function AuthPage() {
     if (!supabase) { showError('Supabase connection not configured.'); return; }
     setSubmitInFlight(true);
     try {
+      // Remember where to go after the OAuth round-trip (read by /auth/callback).
+      const next = getNextParam();
+      if (next) sessionStorage.setItem('authNext', next);
+      else sessionStorage.removeItem('authNext');
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: `${window.location.origin}/auth/callback` },
@@ -86,7 +94,7 @@ export default function AuthPage() {
   };
 
   useEffect(() => {
-    if (user) window.location.href = '/';
+    if (user) window.location.href = postAuthDestination(getNextParam());
   }, [user]);
 
   const inputClass = 'w-full px-4 py-3 rounded-xl border border-primary/15 dark:border-mint/15 bg-white dark:bg-[#242924] text-primary dark:text-[#e8f0e0] placeholder-[#9ca3af] dark:placeholder-[#6b7d65] text-sm focus:outline-none focus:border-primary/50 dark:focus:border-mint/50 focus:ring-2 focus:ring-primary/8 dark:focus:ring-mint/8 transition-all';

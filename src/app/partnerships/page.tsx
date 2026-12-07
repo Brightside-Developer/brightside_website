@@ -1,107 +1,153 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
-import PageHero from '@/components/PageHero';
 import RevealOnScroll from '@/components/RevealOnScroll';
-import SectionHeader from '@/components/SectionHeader';
+import {
+  EditorialHero,
+  IntroBlock,
+  QuoteBand,
+  NumberedList,
+  ThreeUp,
+  CTABand,
+  Button,
+  TextLink,
+  Eyebrow,
+} from '@/components/Editorial';
+
+const PARTNER_FORM_URL =
+  'https://docs.google.com/forms/d/e/1FAIpQLSen2UFMA_gdGVF7kvPtPgfNxZbdHvsN_FzYKXegj16Tz1ITDA/viewform?usp=publish-editor';
+
+const partners = [
+  {
+    name: 'Financial Freedom Initiative',
+    location: 'NY',
+    image: '/financialfreedominitiative.jpg',
+    desc: 'A nonprofit dedicated to providing financial coaching and mentorship programs for underserved youth across the southern United States.',
+    linkLabel: 'View Instagram',
+    href: 'https://www.instagram.com/financial.freedom.initiative/',
+  },
+];
+
+const offerings = [
+  {
+    title: 'Workshops for schools',
+    desc: 'Age-appropriate sessions on saving, budgeting, credit, and investing, taught in classrooms or after school.',
+  },
+  {
+    title: 'Employer & community sessions',
+    desc: 'Practical money workshops for employees, families, and community groups, tailored to the audience.',
+  },
+  {
+    title: 'Co-created programs',
+    desc: 'Combine your organization’s reach with our curriculum to build programs your community actually needs.',
+  },
+  {
+    title: 'Speaking engagements',
+    desc: 'Talks on financial literacy for events, conferences, and youth gatherings.',
+  },
+  {
+    title: 'Shared resources',
+    desc: 'Free access to our courses, worksheets, and market simulator for the people you serve.',
+  },
+];
+
+const feelings = [
+  {
+    title: 'Aligned on mission',
+    desc: 'We partner with organizations that share our goal of making financial literacy accessible to everyone, not as a marketing exercise.',
+  },
+  {
+    title: 'Light lift for you',
+    desc: 'We bring the curriculum, the materials, and the instructors. You bring the people and the space.',
+  },
+  {
+    title: 'Impact you can see',
+    desc: 'Every partnership extends free financial education to more people, and we share what we learn along the way.',
+  },
+];
 
 export default function Partnerships() {
   return (
     <div className="flex flex-col">
-      {/* Page Hero */}
-      <PageHero
-        eyebrow="Our Partners"
-        title={<>Together, we go <em className="text-rust dark:text-mint font-serif">further</em></>}
-        description="We partner with organizations that share our mission of making financial literacy accessible to everyone. Together, we're building a financially confident future."
+      <EditorialHero
+        eyebrow="Partnerships"
+        title={<>Together, we go further.</>}
+        subtitle="We partner with organizations that share our mission of making financial literacy accessible to everyone."
+        actions={<Button href={PARTNER_FORM_URL} variant="light">Partner with us →</Button>}
       />
 
-      {/* Partners Section */}
-      <section className="py-24 px-6 md:px-16 bg-warm-white dark:bg-[#1a1f1a] transition-colors duration-200">
-        <div className="max-w-[1100px] mx-auto">
+      <IntroBlock
+        eyebrow="Why we partner"
+        title={<>Financial education reaches further when we build it together.</>}
+        action={<TextLink href="/about">Learn about us</TextLink>}
+      >
+        <p>
+          No single organization can close the financial literacy gap alone. Schools, nonprofits, and employers
+          already have the trust of the communities they serve. We bring free, practical curriculum and people
+          ready to teach it.
+        </p>
+        <p>
+          Each partner brings its own expertise and community connections, and each one helps us reach people
+          we couldn&apos;t reach on our own.
+        </p>
+      </IntroBlock>
+
+      <QuoteBand
+        quote={<>Every partnership is another community where money skills are taught, not left to chance.</>}
+        attribution="Brightside Finance Foundation"
+      />
+
+      <NumberedList
+        eyebrow={<><span className="font-bold">HOW</span> we work together</>}
+        title="What partnership looks like."
+        lead="Every partnership is shaped around the people you serve. Here are the most common ways we work together."
+        items={offerings}
+      />
+
+      {/* Current partners */}
+      <section className="bg-cream dark:bg-[#151a14] px-6 md:px-16 py-28 md:py-36 transition-colors duration-200">
+        <div className="max-w-[1200px] mx-auto">
           <RevealOnScroll>
-            <SectionHeader
-              label="// Our Partners"
-              title="Organizations we work with"
-              subtitle="Each partner brings unique expertise and community connections that amplify our impact."
-              centered
-            />
+            <Eyebrow>Our partners</Eyebrow>
+            <h2 className="font-serif font-black text-[clamp(2.2rem,4vw,3.6rem)] leading-[1.05] tracking-[-0.02em] text-primary dark:text-[#e8f0e0] mb-16">
+              Organizations we work with.
+            </h2>
           </RevealOnScroll>
 
-          <div className="flex justify-center flex-wrap gap-6 mt-12 max-w-[1000px] mx-auto">
-            {/* Financial Freedom Initiative Card */}
-            <RevealOnScroll className="w-full max-w-[480px]">
-              <div className="bg-white dark:bg-[#242924] border border-primary/6 dark:border-mint/10 rounded-[20px] overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1.5 transition-all duration-300 flex flex-col h-full">
-                <div className="h-[180px] bg-gradient-to-br from-forest to-sage flex items-center justify-center relative overflow-hidden">
-                  <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_60%_at_70%_30%,rgba(142,186,126,0.3)_0%,transparent_60%)]"></div>
-                  <div className="w-[100px] h-[100px] rounded-full overflow-hidden bg-white/15 backdrop-blur-[10px] border-2 border-white/25 flex items-center justify-center relative z-10 shadow-md">
-                    <img
-                      src="/financialfreedominitiative.jpg"
-                      alt="Financial Freedom Initiative"
-                      className="w-full h-full object-cover relative z-[1]"
-                    />
+          <div className="border-t border-primary/15 dark:border-mint/15">
+            {partners.map((p, i) => (
+              <RevealOnScroll key={p.name} delay={i * 0.06}>
+                <div className="grid grid-cols-1 md:grid-cols-[120px_1fr_auto] gap-8 items-center py-10 border-b border-primary/15 dark:border-mint/15">
+                  <div className="w-[96px] h-[96px] rounded-full overflow-hidden border border-primary/10 dark:border-mint/15 bg-white">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
                   </div>
-                </div>
-                <div className="p-8 flex-1 flex flex-col justify-between">
                   <div>
-                    <h3 className="font-serif text-xl font-bold text-primary dark:text-[#e8f0e0] mb-1">
-                      Financial Freedom Initiative
-                    </h3>
-                    <div className="text-xs font-semibold text-sage dark:text-mint mb-3 uppercase tracking-wider">
-                      NY
-                    </div>
-                    <p className="text-sm text-gray-500 dark:text-[#8fa887] leading-relaxed mb-6">
-                      A nonprofit dedicated to providing financial coaching and mentorship programs for underserved youth across the southern United States.
-                    </p>
+                    <span className="block font-mono text-[11px] tracking-[0.2em] uppercase text-primary-light dark:text-mint mb-2">{p.location}</span>
+                    <h3 className="font-serif font-bold text-[1.8rem] leading-tight text-primary dark:text-[#e8f0e0] mb-3">{p.name}</h3>
+                    <p className="text-[15px] leading-relaxed text-[#5b6658] dark:text-[#8fa887] max-w-[620px]">{p.desc}</p>
                   </div>
-                  <a
-                    href="https://www.instagram.com/financial.freedom.initiative/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 bg-primary hover:bg-primary-dark dark:bg-mint dark:hover:bg-[#a8e097] text-white dark:text-charcoal font-semibold px-6 py-3 rounded-xl transition-all self-start text-xs shadow-sm hover:shadow-md active:scale-98"
-                  >
-                    <span>View Instagram</span>
-                    <span className="text-[10px]">→</span>
-                  </a>
+                  <TextLink href={p.href}>{p.linkLabel}</TextLink>
                 </div>
-              </div>
-            </RevealOnScroll>
+              </RevealOnScroll>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Become a Partner CTA Section */}
-      <section className="py-24 px-6 md:px-16 bg-primary dark:bg-[#111511] text-cream text-center relative overflow-hidden transition-colors duration-200">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_80%_at_50%_100%,rgba(142,186,126,0.15)_0%,transparent_60%)]"></div>
-        <div className="relative z-10 max-w-[600px] mx-auto">
-          <RevealOnScroll>
-            <div className="flex flex-col items-center">
-              <h2 className="font-serif text-[clamp(2.5rem,4vw,3.5rem)] font-black leading-tight text-cream mb-5">
-                Become a partner
-              </h2>
-              <p className="text-sm md:text-base leading-relaxed text-cream/70 dark:text-[#8fa887] mb-8 max-w-[500px]">
-                Bring Brightside to your school, employer, or organization with custom workshops, resources, and collaborative programs.
-              </p>
-              <div className="flex gap-4 justify-center flex-wrap">
-                <a
-                  href="https://docs.google.com/forms/d/e/1FAIpQLSen2UFMA_gdGVF7kvPtPgfNxZbdHvsN_FzYKXegj16Tz1ITDA/viewform?usp=publish-editor"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bg-secondary hover:bg-secondary-light text-primary font-bold px-8 py-3.5 rounded-xl transition-all shadow-md hover:shadow-lg active:scale-98 text-sm"
-                >
-                  Partner With Us →
-                </a>
-                <Link
-                  href="/about"
-                  className="border border-cream/30 hover:border-cream hover:bg-white/10 text-cream font-bold px-8 py-3.5 rounded-xl transition-all active:scale-98 text-sm"
-                >
-                  Learn About Us
-                </Link>
-              </div>
-            </div>
-          </RevealOnScroll>
-        </div>
-      </section>
+      <ThreeUp tone="warm" eyebrow="Working with Brightside" title="What partnering feels like." items={feelings} />
+
+      <CTABand
+        eyebrow="Become a partner"
+        title="Bring Brightside to your community."
+        text="Bring Brightside to your school, employer, or organization with custom workshops, resources, and collaborative programs."
+        actions={
+          <>
+            <Button href={PARTNER_FORM_URL} variant="light">Partner with us →</Button>
+            <TextLink href="/about" light>Learn about us</TextLink>
+          </>
+        }
+      />
     </div>
   );
 }

@@ -4,11 +4,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSiteHref } from '@/lib/site';
 import { AnimatePresence, motion } from 'framer-motion';
 import { FaChevronDown, FaTimes, FaUser, FaCog, FaSignOutAlt, FaShieldAlt } from 'react-icons/fa';
 
 export default function Navbar() {
   const pathname = usePathname();
+  const siteHref = useSiteHref();
   const { user, profile, signOut, authLoading, isAdmin } = useAuth();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -45,7 +47,7 @@ export default function Navbar() {
   const handleLogout = async () => {
     setDropdownOpen(false);
     await signOut();
-    window.location.href = '/';
+    window.location.href = siteHref('/');
   };
 
   const getInitials = () => {
@@ -80,7 +82,7 @@ export default function Navbar() {
         }`}
       >
         {/* Logo */}
-        <Link href="/" className="flex items-center gap-2 shrink-0 pl-1">
+        <Link href={siteHref('/')} className="flex items-center gap-2 shrink-0 pl-1">
           <img src="/logo.png" alt="Brightside" className="w-[34px] h-[34px] object-contain mix-blend-screen shrink-0" />
           <span className="font-serif text-[1.1rem] font-black tracking-tight leading-none">
             <span className="text-secondary">Bright</span>
@@ -95,7 +97,7 @@ export default function Navbar() {
             return (
               <li key={link.path}>
                 <Link
-                  href={link.path}
+                  href={siteHref(link.path)}
                   className={`text-[11px] xl:text-[11.5px] font-semibold tracking-wide py-1.5 px-3 rounded-full transition-all duration-200 block whitespace-nowrap ${
                     isActive
                       ? 'text-white bg-white/13'
@@ -164,7 +166,7 @@ export default function Navbar() {
                           <div className="text-[10px] text-[#9ca3af] dark:text-mint/40 truncate mt-0.5">{user.email}</div>
                         </div>
                         <Link
-                          href="/account"
+                          href={siteHref('/account')}
                           onClick={() => setDropdownOpen(false)}
                           className="flex items-center gap-2.5 py-2.5 px-4 text-xs font-medium text-primary dark:text-[#e8f0e0] hover:bg-primary/5 dark:hover:bg-mint/8 transition-colors"
                         >
@@ -172,7 +174,7 @@ export default function Navbar() {
                           Account Details
                         </Link>
                         <Link
-                          href="/settings"
+                          href={siteHref('/settings')}
                           onClick={() => setDropdownOpen(false)}
                           className="flex items-center gap-2.5 py-2.5 px-4 text-xs font-medium text-primary dark:text-[#e8f0e0] hover:bg-primary/5 dark:hover:bg-mint/8 transition-colors"
                         >
@@ -181,7 +183,7 @@ export default function Navbar() {
                         </Link>
                         {isAdmin && (
                           <Link
-                            href="/admin"
+                            href={siteHref('/admin')}
                             onClick={() => setDropdownOpen(false)}
                             className="flex items-center gap-2.5 py-2.5 px-4 text-xs font-medium text-primary dark:text-[#e8f0e0] hover:bg-primary/5 dark:hover:bg-mint/8 border-b border-primary/6 dark:border-mint/8 transition-colors"
                           >
@@ -202,7 +204,7 @@ export default function Navbar() {
                 </>
               ) : (
                 <Link
-                  href="/auth"
+                  href={siteHref('/auth')}
                   className="inline-flex items-center font-bold text-[11px] xl:text-[11.5px] py-1.5 px-4 rounded-full bg-primary-light hover:bg-sage text-cream transition-all duration-200 shadow-sm hover:shadow-md"
                 >
                   Log In
@@ -250,7 +252,7 @@ export default function Navbar() {
                 transition={{ delay: 0.07 + idx * 0.04, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
               >
                 <Link
-                  href={link.path}
+                  href={siteHref(link.path)}
                   onClick={() => setMobileOpen(false)}
                   className={`font-serif text-[1.6rem] font-bold tracking-tight transition-colors duration-200 ${
                     pathname === link.path
@@ -283,7 +285,7 @@ export default function Navbar() {
                 user ? (
                   <>
                     <Link
-                      href="/account"
+                      href={siteHref('/account')}
                       onClick={() => setMobileOpen(false)}
                       className="w-full text-center font-semibold py-3 px-8 rounded-full text-cream border border-cream/15 hover:bg-white/8 transition-colors text-sm"
                     >
@@ -291,7 +293,7 @@ export default function Navbar() {
                     </Link>
                     {isAdmin && (
                       <Link
-                        href="/admin"
+                        href={siteHref('/admin')}
                         onClick={() => setMobileOpen(false)}
                         className="w-full text-center font-semibold py-3 px-8 rounded-full text-mint border border-mint/20 hover:bg-mint/10 transition-colors text-sm"
                       >
@@ -307,7 +309,7 @@ export default function Navbar() {
                   </>
                 ) : (
                   <Link
-                    href="/auth"
+                    href={siteHref('/auth')}
                     onClick={() => setMobileOpen(false)}
                     className="w-full text-center font-bold py-3.5 px-8 rounded-full text-cream bg-primary-light hover:bg-sage transition-colors text-sm"
                   >
