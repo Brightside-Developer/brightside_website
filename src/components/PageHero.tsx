@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { motion } from 'framer-motion';
 
 interface PageHeroProps {
@@ -8,9 +9,16 @@ interface PageHeroProps {
   title: React.ReactNode;
   description: React.ReactNode;
   children?: React.ReactNode;
+  /** Optional photo shown in the right column (path under /public). */
+  image?: { src: string; alt: string };
 }
 
-export default function PageHero({ eyebrow, title, description, children }: PageHeroProps) {
+export default function PageHero({ eyebrow, title, description, children, image }: PageHeroProps) {
+  const side = children ?? (image && (
+    <div className="relative w-full max-w-[460px] aspect-[4/3] rounded-[20px] overflow-hidden shadow-[0_30px_60px_rgba(30,74,36,0.25)] border border-white/40 dark:border-mint/10">
+      <Image src={image.src} alt={image.alt} fill priority sizes="(min-width: 1024px) 460px, 100vw" className="object-cover" />
+    </div>
+  ));
   return (
     <div className="relative pt-36 pb-20 px-6 md:px-16 overflow-hidden bg-secondary-light dark:bg-[#111511] transition-colors duration-200">
       {/* Background radial overlays */}
@@ -42,14 +50,14 @@ export default function PageHero({ eyebrow, title, description, children }: Page
           </div>
         </motion.div>
         
-        {children && (
+        {side && (
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.8, delay: 0.2 }}
             className="flex justify-center lg:justify-end"
           >
-            {children}
+            {side}
           </motion.div>
         )}
       </div>

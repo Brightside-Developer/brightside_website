@@ -633,8 +633,8 @@ export default function Simulator() {
           },
         },
         scales: {
-          x: { display: true, grid: { display: false }, ticks: { color: textColor, font: { size: 10, family: 'DM Mono' }, maxTicksLimit: 6 } },
-          y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 10, family: 'DM Mono' }, callback: (v: unknown) => formatMoney(v as number) } },
+          x: { display: true, grid: { display: false }, ticks: { color: textColor, font: { size: 10, family: getComputedStyle(document.body).fontFamily }, maxTicksLimit: 6 } },
+          y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 10, family: getComputedStyle(document.body).fontFamily }, callback: (v: unknown) => formatMoney(v as number) } },
         },
         elements: { line: { tension: 0.3 } },
       },
@@ -700,8 +700,8 @@ export default function Simulator() {
             },
           },
           scales: {
-            x: { display: true, grid: { display: false }, ticks: { color: textColor, font: { size: 9, family: 'DM Mono' }, maxTicksLimit: 6 } },
-            y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 9, family: 'DM Mono' }, callback: (v) => formatMoney(v as number) } },
+            x: { display: true, grid: { display: false }, ticks: { color: textColor, font: { size: 9, family: getComputedStyle(document.body).fontFamily }, maxTicksLimit: 6 } },
+            y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 9, family: getComputedStyle(document.body).fontFamily }, callback: (v) => formatMoney(v as number) } },
           },
           elements: { line: { tension: 0.2 } },
         },

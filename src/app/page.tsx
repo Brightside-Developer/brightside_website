@@ -9,6 +9,8 @@ import {
   NumberedList,
   Split,
   ThreeUp,
+  Photo,
+  PhotoBand,
   FAQ,
   CTABand,
   Button,
@@ -132,6 +134,7 @@ export default function Home() {
     <div className="flex flex-col">
       <EditorialHero
         tall
+        image={{ src: '/images/home/workshop-hands-up.jpg', alt: 'Elementary students raising their hands during a Brightside financial literacy workshop' }}
         eyebrow="Free · Nonprofit · Est. 2024"
         title={<>Money skills for every chapter of life.</>}
         subtitle="Brightside is a nonprofit teaching practical financial education, from kids saving their first dollar to adults planning for retirement. 100% free."
@@ -158,6 +161,12 @@ export default function Home() {
         </p>
       </IntroBlock>
 
+      <PhotoBand
+        src="/images/site/spend-or-save-gift.jpg"
+        alt="A Brightside volunteer asks students whether to spend or save, as hands go up"
+        caption="Spend or save? · Basics of Finance · Corbell Elementary · March 2026"
+      />
+
       <QuoteBand
         quote={<>Financial literacy is the foundation of economic freedom. Every lesson we teach is an investment in someone&apos;s future.</>}
         attribution="Brightside Finance Foundation"
@@ -169,6 +178,28 @@ export default function Home() {
         lead="Five ways to learn, from first lessons on saving to managing medical bills and practicing in a live market."
         items={programs}
       />
+
+      <Split
+        reverse
+        eyebrow="In the classroom"
+        title="Lessons kids actually remember."
+        action={<TextLink href="/courses">See the curriculum</TextLink>}
+        visual={
+          <Photo
+            src="/images/home/team-basics-of-finance.jpg"
+            alt="Brightside volunteers posing in front of the Basics of Finance presentation"
+            caption="The Brightside team at Corbell Elementary"
+          />
+        }
+      >
+        <p>
+          Our workshops are built to be interactive. Students vote on real choices, like whether to spend on candy
+          now or save for something bigger, or how to pay for a friend&apos;s birthday gift.
+        </p>
+        <p>
+          We wrap up with a review game, so the ideas stick long after the lesson ends.
+        </p>
+      </Split>
 
       <Split
         eyebrow="Our impact"
@@ -209,6 +240,7 @@ export default function Home() {
       <FAQ title="Questions, answered." items={faqs} />
 
       <CTABand
+        image={{ src: '/images/home/workshop-game.jpg', alt: 'Students playing a review game at a Brightside workshop' }}
         eyebrow="Get involved"
         title="Be part of the change."
         text="Your gift funds free workshops, curriculum, and access for underserved communities. Or bring Brightside to your school or organization."

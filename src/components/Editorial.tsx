@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 import RevealOnScroll from '@/components/RevealOnScroll';
 
@@ -80,12 +81,15 @@ export function EditorialHero({
   subtitle,
   actions,
   tall = false,
+  image,
 }: {
   eyebrow: string;
   title: React.ReactNode;
   subtitle: React.ReactNode;
   actions?: React.ReactNode;
   tall?: boolean;
+  /** Optional background photo (path under /public); a forest overlay keeps copy legible. */
+  image?: { src: string; alt: string };
 }) {
   return (
     <section
@@ -93,7 +97,14 @@ export function EditorialHero({
         tall ? 'min-h-[92vh] pt-40' : 'min-h-[72vh] pt-40'
       }`}
     >
-      {/* light bloom + vignette, standing in for photography */}
+      {image && (
+        <>
+          <Image src={image.src} alt={image.alt} fill priority sizes="100vw" className="object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0f2a14] via-[#0f2a14]/75 to-[#0f2a14]/35" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0f2a14]/80 via-[#0f2a14]/30 to-transparent" />
+        </>
+      )}
+      {/* light bloom + vignette */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_70%_80%_at_78%_20%,rgba(82,184,122,0.28)_0%,transparent_60%),radial-gradient(ellipse_60%_60%_at_0%_100%,rgba(0,0,0,0.35)_0%,transparent_70%)] pointer-events-none" />
       <div className="absolute inset-0 opacity-[0.18] mix-blend-overlay pointer-events-none" style={{ backgroundImage: GRAIN }} />
       <div className="absolute left-6 md:left-16 right-6 md:right-16 bottom-0 h-px bg-cream/12" />
@@ -172,7 +183,7 @@ export function QuoteBand({ quote, attribution }: { quote: React.ReactNode; attr
       <RevealOnScroll>
         <figure className="relative z-10 max-w-[980px] mx-auto text-center">
           <span className="block font-serif text-[6rem] leading-[0.6] text-primary/20 dark:text-mint/25 select-none mb-6" aria-hidden>“</span>
-          <blockquote className="font-serif italic font-bold text-[clamp(1.6rem,3.4vw,2.9rem)] leading-[1.3] tracking-[-0.01em] text-primary dark:text-[#e8f0e0]">
+          <blockquote className="font-serif font-bold text-[clamp(1.6rem,3.4vw,2.9rem)] leading-[1.3] tracking-[-0.01em] text-primary dark:text-[#e8f0e0]">
             {quote}
           </blockquote>
           {attribution && (
@@ -409,14 +420,22 @@ export function CTABand({
   title,
   text,
   actions,
+  image,
 }: {
   eyebrow: string;
   title: React.ReactNode;
   text: React.ReactNode;
   actions: React.ReactNode;
+  image?: { src: string; alt: string };
 }) {
   return (
     <section className="relative overflow-hidden bg-primary dark:bg-[#0f150e] text-cream px-6 md:px-16 py-28 md:py-36">
+      {image && (
+        <>
+          <Image src={image.src} alt={image.alt} fill sizes="100vw" className="object-cover" />
+          <div className="absolute inset-0 bg-[#0f2a14]/80" />
+        </>
+      )}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_90%_at_50%_120%,rgba(82,184,122,0.3)_0%,transparent_65%)] pointer-events-none" />
       <div className="absolute inset-0 opacity-[0.18] mix-blend-overlay pointer-events-none" style={{ backgroundImage: GRAIN }} />
       <RevealOnScroll>
@@ -426,6 +445,38 @@ export function CTABand({
           <p className="text-lg leading-relaxed text-cream/70 mb-11 max-w-[560px] mx-auto">{text}</p>
           <div className="flex flex-wrap items-center justify-center gap-6">{actions}</div>
         </div>
+      </RevealOnScroll>
+    </section>
+  );
+}
+
+/* ─── Photo ────────────────────────────────────────────────────────── */
+export function Photo({ src, alt, ratio = 'aspect-[4/3]', caption }: { src: string; alt: string; ratio?: string; caption?: React.ReactNode }) {
+  return (
+    <figure>
+      <div className={`relative ${ratio} overflow-hidden rounded-[4px] bg-primary/10`}>
+        <Image src={src} alt={alt} fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />
+      </div>
+      {caption && (
+        <figcaption className="mt-4 font-mono text-[11px] tracking-[0.14em] uppercase text-[#7a8577] dark:text-[#7d9276]">{caption}</figcaption>
+      )}
+    </figure>
+  );
+}
+
+/* ─── Full-width photo band ────────────────────────────────────────── */
+export function PhotoBand({ src, alt, caption }: { src: string; alt: string; caption?: React.ReactNode }) {
+  return (
+    <section className="bg-warm-white dark:bg-[#1a1f1a] px-6 md:px-16 pb-28 md:pb-36 transition-colors duration-200">
+      <RevealOnScroll>
+        <figure className="max-w-[1200px] mx-auto">
+          <div className="relative aspect-[16/9] md:aspect-[21/9] overflow-hidden rounded-[4px] bg-primary/10">
+            <Image src={src} alt={alt} fill sizes="(min-width: 1280px) 1200px, 100vw" className="object-cover" />
+          </div>
+          {caption && (
+            <figcaption className="mt-4 font-mono text-[11px] tracking-[0.14em] uppercase text-[#7a8577] dark:text-[#7d9276]">{caption}</figcaption>
+          )}
+        </figure>
       </RevealOnScroll>
     </section>
   );

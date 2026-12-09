@@ -1,222 +1,73 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import PageHero from '@/components/PageHero';
 import RevealOnScroll from '@/components/RevealOnScroll';
 import { AnimatePresence, motion } from 'framer-motion';
+import { FaCircleCheck, FaRegCircle, FaArrowRight } from 'react-icons/fa6';
+import { programs, findLesson, isProgramId, lessonCount, lessonHref, type ProgramId } from '@/data/curriculum';
+import { useCourseProgress } from '@/lib/courseProgress';
 
-interface Module {
-  num: string;
-  title: string;
-  desc: string;
-  lessons: string[];
-  type: string;
-}
-
-interface Program {
-  id: string;
-  name: string;
-  shortName: string;
-  tag: string;
+interface Theme {
   tagClass: string;
-  stats: string;
-  media: string;
-  themeClass: string;
   headerBg: string;
   iconBg: string;
   dotBg: string;
   typeBg: string;
   typeText: string;
-  accentColor: string;
-  modules: Module[];
 }
 
-export default function Courses() {
-  const [activeTab, setActiveTab] = useState<'kids' | 'teens' | 'adults'>('kids');
+const THEMES: Record<ProgramId, Theme> = {
+  'money-sprouts': {
+    tagClass: 'tag-mint dark:bg-mint/20 dark:text-mint',
+    headerBg: 'border-mint/20 dark:border-mint/10',
+    iconBg: 'bg-mint/15 dark:bg-mint/25',
+    dotBg: 'bg-mint dark:bg-mint',
+    typeBg: 'bg-mint/12 dark:bg-mint/15',
+    typeText: 'text-sage dark:text-mint',
+  },
+  'smart-start': {
+    tagClass: 'tag-gold dark:bg-gold/20 dark:text-gold-light',
+    headerBg: 'border-gold/20 dark:border-gold/10',
+    iconBg: 'bg-gold/15 dark:bg-gold/25',
+    dotBg: 'bg-gold dark:bg-gold',
+    typeBg: 'bg-gold/12 dark:bg-gold/15',
+    typeText: 'text-[#8a6a10] dark:text-gold-light',
+  },
+  'financial-foundations': {
+    tagClass: 'tag-rust dark:bg-rust/20 dark:text-rust',
+    headerBg: 'border-primary/20 dark:border-mint/10',
+    iconBg: 'bg-primary/8 dark:bg-mint/15',
+    dotBg: 'bg-sage dark:bg-mint',
+    typeBg: 'bg-primary/5 dark:bg-mint/8',
+    typeText: 'text-sage dark:text-mint',
+  },
+};
 
-  const programs: Program[] = [
-    {
-      id: 'kids',
-      name: 'Money Sprouts',
-      shortName: 'Money Sprouts',
-      tag: 'Elementary School · Ages 5–10',
-      tagClass: 'tag-mint dark:bg-mint/20 dark:text-mint',
-      stats: '8 modules · 24 lessons',
-      media: 'Video + Activities',
-      themeClass: 'theme-kids',
-      headerBg: 'border-mint/20 dark:border-mint/10',
-      iconBg: 'bg-mint/15 dark:bg-mint/25',
-      dotBg: 'bg-mint dark:bg-mint',
-      typeBg: 'bg-mint/12 dark:bg-mint/15',
-      typeText: 'text-sage dark:text-mint',
-      accentColor: 'mint',
-      modules: [
-        {
-          num: 'MODULE 01',
-          title: 'What Is Money?',
-          desc: 'Understanding where money comes from, how we earn it, and why we use it instead of trading.',
-          lessons: ['Where does money come from?', 'Coins & bills — what\'s the difference?', 'A short history of money'],
-          type: 'Story + Activity',
-        },
-        {
-          num: 'MODULE 02',
-          title: 'Earning & Working',
-          desc: 'How people earn money through jobs, chores, and creative work — and why effort matters.',
-          lessons: ['Jobs people do', 'Getting paid for chores', 'Making vs. buying things'],
-          type: 'Video + Quiz',
-        },
-        {
-          num: 'MODULE 03',
-          title: 'Saving in Jars',
-          desc: 'The three-jar system: Spend, Save, and Give. Building the habit of saving from day one.',
-          lessons: ['Meet the three jars', 'Setting a savings goal', 'Tracking your progress'],
-          type: 'Hands-On Activity',
-        },
-        {
-          num: 'MODULE 04',
-          title: 'Needs vs. Wants',
-          desc: 'The most important money concept — learning to tell the difference between what we need and what we want.',
-          lessons: ['What do we really need?', 'Wants can wait', 'Making smart choices at the store'],
-          type: 'Story + Activity',
-        },
-        {
-          num: 'MODULE 05',
-          title: 'The Giving Jar',
-          desc: 'Why sharing and giving is a part of good money management — and how generosity makes communities stronger.',
-          lessons: ['Why we give', 'Choosing a cause you care about', 'Giving your time, not just money'],
-          type: 'Discussion',
-        },
-        {
-          num: 'MODULE 06',
-          title: 'My First Goal',
-          desc: 'Setting a real savings goal and making a simple plan to reach it — with a celebration at the end!',
-          lessons: ['Choosing your goal', 'Making a saving plan', 'Celebrating milestones'],
-          type: 'Project',
-        },
-      ],
-    },
-    {
-      id: 'teens',
-      name: 'Smart Start',
-      shortName: 'Smart Start',
-      tag: 'Middle & High School · Ages 11–18',
-      tagClass: 'tag-gold dark:bg-gold/20 dark:text-gold-light',
-      stats: '10 modules · 35 lessons',
-      media: 'Video + Worksheets',
-      themeClass: 'theme-teens',
-      headerBg: 'border-gold/20 dark:border-gold/10',
-      iconBg: 'bg-gold/15 dark:bg-gold/25',
-      dotBg: 'bg-gold dark:bg-gold',
-      typeBg: 'bg-gold/12 dark:bg-gold/15',
-      typeText: 'text-[#8a6a10] dark:text-gold-light',
-      accentColor: 'gold',
-      modules: [
-        {
-          num: 'MODULE 01',
-          title: 'Your First Paycheck',
-          desc: 'Breaking down taxes, deductions, and net vs. gross pay so your first job isn\'t a surprise.',
-          lessons: ['Gross vs. net pay', 'Understanding tax withholding', 'Reading a pay stub'],
-          type: 'Video + Calculator',
-        },
-        {
-          num: 'MODULE 02',
-          title: 'Teen Budgeting 101',
-          desc: 'Creating a simple budget for a teen\'s income — allowance, jobs, and birthday money all count.',
-          lessons: ['What is a budget?', 'Fixed vs. flexible spending', 'Building your first budget'],
-          type: 'Worksheet',
-        },
-        {
-          num: 'MODULE 03',
-          title: 'Credit — The Basics',
-          desc: 'What credit is, why it matters, and how the decisions you make now can affect you for years.',
-          lessons: ['What is a credit score?', 'Good debt vs. bad debt', 'Building credit at 18'],
-          type: 'Video + Quiz',
-        },
-        {
-          num: 'MODULE 04',
-          title: 'Banking & Accounts',
-          desc: 'Opening your first bank account, understanding checking vs. savings, and avoiding fees.',
-          lessons: ['Checking vs. savings accounts', 'How to avoid bank fees', 'Digital banking & apps'],
-          type: 'Interactive',
-        },
-        {
-          num: 'MODULE 05',
-          title: 'College & Money',
-          desc: 'FAFSA, scholarships, student loans, and how to avoid graduating with crushing debt.',
-          lessons: ['Filling out FAFSA', 'Scholarships vs. loans', 'Understanding student loan interest'],
-          type: 'Guide + Worksheet',
-        },
-        {
-          num: 'MODULE 06',
-          title: 'Smart Shopping',
-          desc: 'Comparison shopping, avoiding impulse buys, and understanding marketing tricks designed to separate you from your money.',
-          lessons: ['How advertising works', 'Comparison shopping strategies', 'The 24-hour rule'],
-          type: 'Activity',
-        },
-      ],
-    },
-    {
-      id: 'adults',
-      name: 'Financial Foundations',
-      shortName: 'Financial Foundations',
-      tag: 'Adults · Ages 18+',
-      tagClass: 'tag-rust dark:bg-rust/20 dark:text-rust',
-      stats: '6 modules · 24 lessons',
-      media: 'Video + Tools',
-      themeClass: 'theme-adults',
-      headerBg: 'border-primary/20 dark:border-mint/10',
-      iconBg: 'bg-primary/8 dark:bg-mint/15',
-      dotBg: 'bg-sage dark:bg-mint',
-      typeBg: 'bg-primary/5 dark:bg-mint/8',
-      typeText: 'text-sage dark:text-mint',
-      accentColor: 'primary',
-      modules: [
-        {
-          num: 'MODULE 01',
-          title: 'Adult Budgeting',
-          desc: 'The 50/30/20 rule and zero-based budgeting — which method fits your life and income?',
-          lessons: ['50/30/20 rule explained', 'Zero-based budgeting', 'Budgeting apps compared'],
-          type: 'Calculator Tool',
-        },
-        {
-          num: 'MODULE 02',
-          title: 'Emergency Fund',
-          desc: 'Why 3–6 months of expenses is your most important financial foundation — and how to build it fast.',
-          lessons: ['What counts as an emergency?', 'Where to keep your fund', 'Building it on a tight budget'],
-          type: 'Video + Worksheet',
-        },
-        {
-          num: 'MODULE 03',
-          title: 'Renting vs. Buying',
-          desc: 'Is homeownership right for you? Understanding mortgages, down payments, and the true cost of owning.',
-          lessons: ['The real cost of renting', 'Mortgage basics', 'When buying makes sense'],
-          type: 'Calculator Tool',
-        },
-        {
-          num: 'MODULE 04',
-          title: 'Tackling Debt',
-          desc: 'Snowball vs. avalanche — two proven strategies for paying off debt and getting free faster.',
-          lessons: ['Debt snowball method', 'Debt avalanche method', 'Negotiating lower interest rates'],
-          type: 'Payoff Calculator',
-        },
-        {
-          num: 'MODULE 05',
-          title: 'Investing 101',
-          desc: 'Index funds, compound interest, and why starting early is the greatest financial advantage you have.',
-          lessons: ['Stocks, bonds, and funds', 'The power of compound interest', 'Opening your first brokerage'],
-          type: 'Video + Simulator',
-        },
-        {
-          num: 'MODULE 06',
-          title: 'Retirement Planning',
-          desc: 'Understanding 401(k)s, IRAs, employer matches, and how to plan confidently for the future.',
-          lessons: ['What is a 401(k)?', 'Roth vs. Traditional IRA', 'Maximizing your employer match'],
-          type: 'Guide',
-        },
-      ],
-    },
-  ];
+export default function Courses() {
+  const [activeTab, setActiveTab] = useState<ProgramId>('money-sprouts');
+  const [justFinished, setJustFinished] = useState<ProgramId | null>(null);
+  const { progress, loaded, isComplete, programStats, nextLesson } = useCourseProgress();
+
+  // Open the program from ?program=, otherwise the one the learner was last in.
+  const [tabChosen, setTabChosen] = useState(false);
+  useEffect(() => {
+    if (!loaded || tabChosen) return;
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('program');
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (isProgramId(fromUrl)) setActiveTab(fromUrl);
+    else if (progress.lastProgram) setActiveTab(progress.lastProgram);
+    if (isProgramId(fromUrl) && params.get('done') === '1') setJustFinished(fromUrl);
+    setTabChosen(true);
+  }, [loaded, tabChosen, progress.lastProgram]);
+
+  const resume = progress.lastProgram && progress.lastLesson ? findLesson(progress.lastProgram, progress.lastLesson) : undefined;
+  const resumeStats = resume ? programStats(resume.program.id) : null;
+  const resumeComplete = resume ? isComplete(resume.program.id, resume.lesson.slug) : false;
+  // If they finished the lesson they were on, send them to their next unfinished one instead.
+  const resumeTarget = resume && resumeComplete ? nextLesson(resume.program.id) ?? resume : resume;
 
   const outcomes = [
     'Build and stick to a monthly budget',
@@ -231,28 +82,57 @@ export default function Courses() {
 
   const activeProgram = programs.find((p) => p.id === activeTab)!;
   const activeIdx = programs.findIndex((p) => p.id === activeTab);
+  const theme = THEMES[activeProgram.id];
+  const activeStats = programStats(activeProgram.id);
+  const activeNext = nextLesson(activeProgram.id);
+  const activeHref = activeNext ? lessonHref(activeProgram.id, activeNext.lesson.slug) : '/courses';
+  const startLabel = activeStats.done === 0 ? 'Start this program' : activeStats.done === activeStats.total ? 'Review program' : 'Continue program';
 
   return (
     <div className="flex flex-col bg-warm-white dark:bg-[#1a1f1a]">
       {/* --- HERO --- */}
       <PageHero
         eyebrow="Full Curriculum"
-        title={<>Three programs. <em className="text-rust dark:text-mint">One mission.</em></>}
+        title={<>Three programs. <span className="text-rust dark:text-mint">One mission.</span></>}
         description="Every Brightside curriculum is built by certified educators and financial professionals, designed for the real money challenges people face at each stage of life."
+        image={{ src: '/images/site/what-is-financial-literacy.jpg', alt: 'Brightside volunteers teaching a lesson on what financial literacy is' }}
       />
 
-      {/* --- WIP BANNER --- */}
+      {/* --- CONTINUE / FINISHED --- */}
       <div className="px-6 md:px-16 pt-10 pb-0">
-        <div className="max-w-[1200px] mx-auto">
-          <div className="p-5 bg-yellow-500/8 dark:bg-yellow-500/5 border border-dashed border-yellow-600/35 rounded-2xl flex gap-4 items-start">
-            <span className="font-mono text-[10px] tracking-widest font-bold text-yellow-700 dark:text-yellow-500 bg-yellow-500/15 rounded px-2 py-1 shrink-0 mt-0.5">WIP</span>
-            <div>
-              <h4 className="font-serif text-sm font-bold text-primary dark:text-[#e8f0e0] mb-0.5">Curriculum Coming Soon</h4>
-              <p className="text-xs leading-relaxed text-[#6b7280] dark:text-[#8fa887]">
-                Our team is actively building out the full lesson content. Check back soon — modules and lessons will be rolling out shortly.
-              </p>
+        <div className="max-w-[1200px] mx-auto space-y-4">
+          {justFinished && (
+            <div className="p-5 bg-mint/12 border border-mint/40 rounded-2xl flex gap-3 items-center text-sm text-primary dark:text-[#e8f0e0]">
+              <FaCircleCheck className="text-mint shrink-0" />
+              <span>
+                You finished <strong>{programs.find((p) => p.id === justFinished)?.name}</strong>. Nice work! Review any lesson below, or start another program.
+              </span>
             </div>
-          </div>
+          )}
+          {loaded && resumeTarget && resumeStats && (
+            <div className="bg-primary dark:bg-[#0f150e] text-cream rounded-2xl p-6 md:p-8 flex flex-col md:flex-row md:items-center gap-6 justify-between relative overflow-hidden">
+              <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_90%_at_90%_10%,rgba(82,184,122,0.25)_0%,transparent_60%)] pointer-events-none" />
+              <div className="relative z-10 min-w-0">
+                <span className="block font-mono text-[10px] tracking-[0.2em] uppercase text-mint mb-2">Continue where you left off</span>
+                <h2 className="font-serif font-black text-2xl md:text-3xl leading-tight mb-1">{resumeTarget.lesson.title}</h2>
+                <p className="text-sm text-cream/65">
+                  {resumeTarget.program.name} · Module {String(resumeTarget.moduleIndex + 1).padStart(2, '0')}: {resumeTarget.module.title}
+                </p>
+                <div className="flex items-center gap-3 mt-4 max-w-[360px]">
+                  <div className="flex-1 h-1.5 rounded-full bg-white/12 overflow-hidden">
+                    <div className="h-full bg-mint rounded-full" style={{ width: `${resumeStats.percent}%` }} />
+                  </div>
+                  <span className="font-mono text-[11px] text-cream/60 shrink-0">{resumeStats.done}/{resumeStats.total} lessons</span>
+                </div>
+              </div>
+              <Link
+                href={lessonHref(resumeTarget.program.id, resumeTarget.lesson.slug)}
+                className="relative z-10 shrink-0 inline-flex items-center justify-center gap-2.5 bg-cream text-primary font-bold text-sm px-7 py-3.5 rounded-full transition-all hover:-translate-y-0.5 hover:bg-white"
+              >
+                Resume lesson <FaArrowRight className="text-xs" />
+              </Link>
+            </div>
+          )}
         </div>
       </div>
 
@@ -266,7 +146,7 @@ export default function Courses() {
               {programs.map((prog, i) => (
                 <button
                   key={prog.id}
-                  onClick={() => setActiveTab(prog.id as 'kids' | 'teens' | 'adults')}
+                  onClick={() => setActiveTab(prog.id)}
                   className={`flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap cursor-pointer transition-all duration-200 shrink-0 ${
                     activeTab === prog.id
                       ? 'bg-primary dark:bg-primary-light text-cream shadow-sm'
@@ -276,7 +156,7 @@ export default function Courses() {
                   <span className={`font-mono text-[10px] font-bold ${activeTab === prog.id ? 'text-cream/60' : 'text-[#9ca3af] dark:text-[#6b7d65]'}`}>
                     {String(i + 1).padStart(2, '0')}
                   </span>
-                  {prog.shortName}
+                  {prog.name}
                 </button>
               ))}
             </div>
@@ -294,7 +174,7 @@ export default function Courses() {
                   return (
                     <button
                       key={prog.id}
-                      onClick={() => setActiveTab(prog.id as 'kids' | 'teens' | 'adults')}
+                      onClick={() => setActiveTab(prog.id)}
                       className={`group relative flex items-start gap-3.5 px-4 py-4 rounded-xl text-left cursor-pointer transition-all duration-200 mb-1 ${
                         isActive
                           ? 'bg-primary dark:bg-[#1e2b1c] shadow-sm'
@@ -323,8 +203,18 @@ export default function Courses() {
                         <div className={`font-mono text-[10px] mt-1.5 transition-colors ${
                           isActive ? 'text-mint/80' : 'text-[#9ca3af] dark:text-[#6b7d65]'
                         }`}>
-                          {prog.stats}
+                          {prog.modules.length} modules · {lessonCount(prog)} lessons
                         </div>
+                        {programStats(prog.id).done > 0 && (
+                          <div className="flex items-center gap-2 mt-2">
+                            <div className={`flex-1 h-1 rounded-full overflow-hidden ${isActive ? 'bg-white/15' : 'bg-primary/10 dark:bg-mint/10'}`}>
+                              <div className="h-full bg-mint rounded-full" style={{ width: `${programStats(prog.id).percent}%` }} />
+                            </div>
+                            <span className={`font-mono text-[10px] ${isActive ? 'text-cream/60' : 'text-[#9ca3af] dark:text-[#6b7d65]'}`}>
+                              {programStats(prog.id).percent}%
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </button>
                   );
@@ -332,10 +222,10 @@ export default function Courses() {
 
                 <div className="mt-5 px-4 pt-5 border-t border-primary/8 dark:border-mint/8">
                   <Link
-                    href="/auth"
+                    href={activeHref}
                     className="w-full flex items-center justify-center gap-2 bg-primary dark:bg-primary-light hover:bg-primary-light dark:hover:bg-sage text-cream font-bold text-xs py-3 rounded-full transition-all hover:shadow-md"
                   >
-                    Start Learning Free
+                    {startLabel}
                   </Link>
                 </div>
               </div>
@@ -352,9 +242,9 @@ export default function Courses() {
                   transition={{ duration: 0.25, ease: 'easeOut' }}
                 >
                   {/* Program header */}
-                  <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-5 pb-7 mb-8 border-b ${activeProgram.headerBg}`}>
+                  <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-5 pb-7 mb-8 border-b ${theme.headerBg}`}>
                     <div className="flex gap-4 items-center">
-                      <div className={`w-[60px] h-[60px] rounded-[16px] flex items-center justify-center shrink-0 shadow-sm ${activeProgram.iconBg}`}>
+                      <div className={`w-[60px] h-[60px] rounded-[16px] flex items-center justify-center shrink-0 shadow-sm ${theme.iconBg}`}>
                         <span className="font-serif text-xl font-black text-primary-light dark:text-mint">
                           {String(activeIdx + 1).padStart(2, '0')}
                         </span>
@@ -364,62 +254,75 @@ export default function Courses() {
                           {activeProgram.name}
                         </h2>
                         <div className="flex gap-2.5 flex-wrap items-center">
-                          <span className={`px-3 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase bg-primary/5 ${activeProgram.tagClass}`}>
+                          <span className={`px-3 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase bg-primary/5 ${theme.tagClass}`}>
                             {activeProgram.tag}
                           </span>
                           <span className="text-xs text-[#6b7280] dark:text-[#8fa887] font-medium">
                             {activeProgram.media}
+                          </span>
+                          <span className="font-mono text-[11px] text-[#6b7280] dark:text-[#8fa887]">
+                            {activeStats.done}/{activeStats.total} done
                           </span>
                         </div>
                       </div>
                     </div>
                     <div className="sm:shrink-0">
                       <Link
-                        href="/auth"
+                        href={activeHref}
                         className="bg-primary dark:bg-primary-light hover:bg-primary-light dark:hover:bg-sage text-cream font-bold text-xs px-6 py-3 rounded-full inline-block shadow-sm transition-all hover:-translate-y-0.5"
                       >
-                        Start This Program →
+                        {startLabel} →
                       </Link>
                     </div>
                   </div>
 
                   {/* Modules grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                    {activeProgram.modules.map((mod) => (
-                      <div
-                        key={mod.num}
-                        className="bg-white dark:bg-[#242924] border border-primary/5 dark:border-mint/10 rounded-2xl p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5"
-                      >
-                        <div>
-                          <span className="font-mono text-[9px] tracking-widest text-[#9ca3af] dark:text-[#6b7d65] uppercase block mb-2.5">
-                            {mod.num}
-                          </span>
-                          <h3 className="font-bold text-base text-primary dark:text-[#e8f0e0] mb-2">
-                            {mod.title}
-                          </h3>
-                          <p className="text-xs leading-relaxed text-[#6b7280] dark:text-[#8fa887] mb-5">
-                            {mod.desc}
-                          </p>
-                          <div className="flex flex-col gap-2">
-                            {mod.lessons.map((lesson) => (
-                              <div key={lesson} className="flex gap-2.5 items-center text-xs text-[#4a5568] dark:text-[#8fa887]">
-                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeProgram.dotBg}`} />
-                                <span>{lesson}</span>
-                              </div>
-                            ))}
+                    {activeProgram.modules.map((mod, mi) => {
+                      const modDone = mod.lessons.filter((l) => isComplete(activeProgram.id, l.slug)).length;
+                      return (
+                        <div
+                          key={mod.slug}
+                          className="bg-white dark:bg-[#242924] border border-primary/5 dark:border-mint/10 rounded-2xl p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5"
+                        >
+                          <div>
+                            <span className="font-mono text-[9px] tracking-widest text-[#9ca3af] dark:text-[#6b7d65] uppercase block mb-2.5">
+                              Module {String(mi + 1).padStart(2, '0')}
+                            </span>
+                            <h3 className="font-bold text-base text-primary dark:text-[#e8f0e0] mb-2">{mod.title}</h3>
+                            <p className="text-xs leading-relaxed text-[#6b7280] dark:text-[#8fa887] mb-5">{mod.desc}</p>
+                            <ul className="flex flex-col gap-1">
+                              {mod.lessons.map((lesson) => {
+                                const complete = isComplete(activeProgram.id, lesson.slug);
+                                return (
+                                  <li key={lesson.slug}>
+                                    <Link
+                                      href={lessonHref(activeProgram.id, lesson.slug)}
+                                      className="group flex gap-2.5 items-start text-xs text-[#4a5568] dark:text-[#8fa887] hover:text-primary dark:hover:text-mint py-1 transition-colors"
+                                    >
+                                      <span className={`mt-[1px] shrink-0 ${complete ? 'text-mint' : 'text-[#c0c7bd] dark:text-[#4b5a48] group-hover:text-primary-light dark:group-hover:text-mint'}`}>
+                                        {complete ? <FaCircleCheck /> : <FaRegCircle />}
+                                      </span>
+                                      <span className="flex-1 underline-offset-4 group-hover:underline">{lesson.title}</span>
+                                      <span className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] shrink-0">{lesson.minutes}m</span>
+                                    </Link>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+
+                          <div className="flex justify-between items-center border-t border-primary/5 dark:border-mint/5 pt-4 mt-6">
+                            <span className="font-mono text-[10px] tracking-wider text-[#9ca3af] dark:text-[#6b7d65]">
+                              {modDone}/{mod.lessons.length} LESSONS
+                            </span>
+                            <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${theme.typeBg} ${theme.typeText}`}>
+                              {mod.type}
+                            </span>
                           </div>
                         </div>
-
-                        <div className="flex justify-between items-center border-t border-primary/5 dark:border-mint/5 pt-4 mt-6">
-                          <span className="font-mono text-[10px] tracking-wider text-[#9ca3af] dark:text-[#6b7d65]">
-                            {mod.lessons.length} LESSONS
-                          </span>
-                          <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${activeProgram.typeBg} ${activeProgram.typeText}`}>
-                            {mod.type}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Prev / Next navigation */}
@@ -427,7 +330,7 @@ export default function Courses() {
                     <button
                       onClick={() => {
                         const prev = programs[activeIdx - 1];
-                        if (prev) setActiveTab(prev.id as 'kids' | 'teens' | 'adults');
+                        if (prev) setActiveTab(prev.id);
                       }}
                       disabled={activeIdx === 0}
                       className="flex items-center gap-2 text-xs font-semibold text-primary dark:text-[#e8f0e0] disabled:opacity-30 disabled:cursor-not-allowed hover:text-primary-light dark:hover:text-mint transition-colors cursor-pointer"
@@ -435,10 +338,10 @@ export default function Courses() {
                       ← {activeIdx > 0 ? programs[activeIdx - 1].name : 'Previous'}
                     </button>
                     <div className="flex gap-1.5">
-                      {programs.map((p, i) => (
+                      {programs.map((p) => (
                         <button
                           key={p.id}
-                          onClick={() => setActiveTab(p.id as 'kids' | 'teens' | 'adults')}
+                          onClick={() => setActiveTab(p.id)}
                           className={`w-1.5 h-1.5 rounded-full transition-all cursor-pointer ${
                             p.id === activeTab ? 'bg-primary dark:bg-mint w-5' : 'bg-primary/20 dark:bg-mint/20 hover:bg-primary/40 dark:hover:bg-mint/40'
                           }`}
@@ -448,7 +351,7 @@ export default function Courses() {
                     <button
                       onClick={() => {
                         const next = programs[activeIdx + 1];
-                        if (next) setActiveTab(next.id as 'kids' | 'teens' | 'adults');
+                        if (next) setActiveTab(next.id);
                       }}
                       disabled={activeIdx === programs.length - 1}
                       className="flex items-center gap-2 text-xs font-semibold text-primary dark:text-[#e8f0e0] disabled:opacity-30 disabled:cursor-not-allowed hover:text-primary-light dark:hover:text-mint transition-colors cursor-pointer"
@@ -478,10 +381,10 @@ export default function Courses() {
                 Our curriculum is outcomes-driven. Every module is designed around a concrete skill you can use immediately.
               </p>
               <Link
-                href="/auth"
+                href={resumeTarget ? lessonHref(resumeTarget.program.id, resumeTarget.lesson.slug) : activeHref}
                 className="bg-primary dark:bg-primary-light hover:bg-primary-light dark:hover:bg-sage text-cream font-semibold px-8 py-3.5 rounded-full text-sm inline-flex items-center gap-2 transition-all hover:-translate-y-0.5 shadow-md active:scale-98"
               >
-                Start Learning Free →
+                {resumeTarget ? 'Continue learning →' : 'Start learning free →'}
               </Link>
             </div>
           </RevealOnScroll>

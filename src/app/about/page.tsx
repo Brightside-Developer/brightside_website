@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import PageHero from '@/components/PageHero';
 import RevealOnScroll from '@/components/RevealOnScroll';
 import SectionHeader from '@/components/SectionHeader';
@@ -115,12 +116,53 @@ export default function About() {
 
   return (
     <div className="flex flex-col">
+      {/* --- TEAM SECTION --- */}
+      <section className="bg-warm-white dark:bg-[#1a1f1a] pt-36 md:pt-40 pb-24 px-6 md:px-16 transition-colors duration-200" id="team">
+        <div className="max-w-[1100px] mx-auto">
+          <RevealOnScroll>
+            <SectionHeader
+              label="The People"
+              title="Our team"
+              subtitle="Educators and community advocates united by a single mission."
+              centered
+            />
+          </RevealOnScroll>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-5 mt-14">
+            {team.map((member, idx) => (
+              <RevealOnScroll key={member.name} delay={(idx % 5) * 0.08}>
+                <div className="bg-white dark:bg-[#242924] border border-primary/5 dark:border-mint/10 rounded-2xl p-4 text-center h-full transition-all duration-300 hover:-translate-y-1 hover:shadow-lg group">
+                  <div className="w-[120px] h-[120px] rounded-full mx-auto mb-4 overflow-hidden border-2 border-primary/10 group-hover:border-mint transition-colors">
+                    <img
+                      src={member.img}
+                      alt={member.name}
+                      className="w-full h-full object-cover grayscale-[20%] group-hover:grayscale-0 transition-all duration-300"
+                    />
+                  </div>
+                  <h3 className="font-serif text-sm font-bold text-primary dark:text-[#e8f0e0] tracking-tight leading-snug mb-1">
+                    {member.name}
+                  </h3>
+                  <div className="text-[10px] text-sage dark:text-mint font-bold uppercase tracking-wider leading-snug mb-3">
+                    {member.role}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[#6b7280] dark:text-[#8fa887] text-left">
+                    {member.bio}
+                  </p>
+                </div>
+              </RevealOnScroll>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* --- HERO SECTION --- */}
       <PageHero
         eyebrow="Our Story"
-        title={<>Built on the belief that <em className="text-rust dark:text-mint">everyone deserves</em> financial confidence</>}
+        title={<>Built on the belief that <span className="text-rust dark:text-mint">everyone deserves</span> financial confidence</>}
         description="Brightside Finance Foundation is dedicated to serving Frisco’s youth by making financial literacy accessible and empowering individuals with the skills to achieve long-term financial independence. Through interactive workshops, practical tools, and tailored resources, we help students and adults build confidence in managing budgets, navigating financial challenges, and making informed financial decisions."
+        image={{ src: '/images/site/team-group.jpg', alt: 'Brightside volunteers after a workshop at Corbell Elementary' }}
       />
+
 
       {/* --- ORG INFO (address + EIN) --- */}
       <section className="bg-warm-white dark:bg-[#1a1f1a] px-6 md:px-16 pt-10 transition-colors duration-200">
@@ -146,7 +188,9 @@ export default function About() {
           {/* Visual card stack */}
           <RevealOnScroll className="hidden lg:block">
             <div className="relative h-[360px]">
-              <div className="absolute top-0 left-0 right-[40px] bg-primary dark:bg-[#111511] border border-white/5 dark:border-mint/10 rounded-[24px] h-[280px] flex flex-col justify-end p-8 overflow-hidden shadow-lg before:content-[''] before:absolute before:inset-0 before:bg-[radial-gradient(ellipse_70%_70%_at_80%_20%,rgba(142,186,126,0.25)_0%,transparent_60%)]">
+              <div className="absolute top-0 left-0 right-[40px] bg-primary dark:bg-[#111511] border border-white/5 dark:border-mint/10 rounded-[24px] h-[320px] flex flex-col justify-end p-8 overflow-hidden shadow-lg">
+                <Image src="/images/site/workshop-questions.jpg" alt="Students raising their hands during a Brightside lesson" fill sizes="520px" className="object-cover" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0f2a14] via-[#0f2a14]/55 to-transparent" />
                 <div className="relative z-10">
                   <div className="font-serif text-5xl md:text-6xl font-black text-gold-light dark:text-mint leading-none">
                     1900+
@@ -238,44 +282,6 @@ export default function About() {
         </div>
       </section>
 
-      {/* --- TEAM SECTION --- */}
-      <section className="bg-warm-white dark:bg-[#1a1f1a] py-24 px-6 md:px-16 transition-colors duration-200" id="team">
-        <div className="max-w-[1100px] mx-auto">
-          <RevealOnScroll>
-            <SectionHeader
-              label="The People"
-              title="Our team"
-              subtitle="Educators and community advocates united by a single mission."
-              centered
-            />
-          </RevealOnScroll>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-5 mt-14">
-            {team.map((member, idx) => (
-              <RevealOnScroll key={member.name} delay={(idx % 5) * 0.08}>
-                <div className="bg-white dark:bg-[#242924] border border-primary/5 dark:border-mint/10 rounded-2xl p-4 text-center h-full transition-all duration-300 hover:-translate-y-1 hover:shadow-lg group">
-                  <div className="w-[120px] h-[120px] rounded-full mx-auto mb-4 overflow-hidden border-2 border-primary/10 group-hover:border-mint transition-colors">
-                    <img
-                      src={member.img}
-                      alt={member.name}
-                      className="w-full h-full object-cover grayscale-[20%] group-hover:grayscale-0 transition-all duration-300"
-                    />
-                  </div>
-                  <h3 className="font-serif text-sm font-bold text-primary dark:text-[#e8f0e0] tracking-tight leading-snug mb-1">
-                    {member.name}
-                  </h3>
-                  <div className="text-[10px] text-sage dark:text-mint font-bold uppercase tracking-wider leading-snug mb-3">
-                    {member.role}
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-[#6b7280] dark:text-[#8fa887] text-left">
-                    {member.bio}
-                  </p>
-                </div>
-              </RevealOnScroll>
-            ))}
-          </div>
-        </div>
-      </section>
 
     </div>
   );

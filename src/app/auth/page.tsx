@@ -4,6 +4,7 @@ import { useState, useEffect, useContext } from 'react';
 import { supabase } from '@/lib/supabase';
 import { AuthContext } from '@/contexts/AuthContext';
 import Link from 'next/link';
+import Image from 'next/image';
 import { postAuthDestination } from '@/lib/site';
 
 const getNextParam = () =>
@@ -105,13 +106,15 @@ export default function AuthPage() {
 
       {/* ── LEFT BRAND PANEL ── */}
       <div className="hidden md:flex flex-col justify-end p-12 bg-primary dark:bg-[#111511] text-cream relative overflow-hidden md:w-[42%] shrink-0">
+        <Image src="/images/site/need-vs-want.jpg" alt="" fill priority sizes="42vw" className="object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0f2a14] via-[#0f2a14]/85 to-[#0f2a14]/55" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_80%_20%,rgba(142,186,126,0.15)_0%,transparent_60%)] pointer-events-none" />
 
 
         <div className="relative z-10 max-w-sm">
           <div className="h-[3px] w-10 bg-mint/50 rounded-full mb-7" />
           <h2 className="font-serif text-[clamp(1.7rem,2.5vw,2.5rem)] font-black mb-4 leading-snug">
-            Pick up right where you <em className="not-italic text-mint">left off</em>
+            Pick up right where you <span className="text-mint">left off</span>
           </h2>
           <p className="text-cream/60 text-sm leading-relaxed mb-8">
             Your progress, portfolio, and curriculum are saved to your account — sign in to keep building your financial future.

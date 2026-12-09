@@ -135,6 +135,7 @@ export default function MedicalFinances() {
   return (
     <div className="flex flex-col">
       <EditorialHero
+        image={{ src: '/images/site/good-decisions.jpg', alt: 'Brightside volunteers presenting a lesson on making good financial decisions' }}
         eyebrow="Medical financial literacy"
         title={<>Healthcare shouldn&apos;t cost you everything.</>}
         subtitle="Understand your coverage, dispute incorrect bills, use tax-free healthcare accounts, and build a medical safety net."
@@ -328,7 +329,7 @@ export default function MedicalFinances() {
                     <div key={term.word} className="bg-white dark:bg-[#242924] border border-primary/5 dark:border-mint/10 rounded-xl p-5 hover:border-sage/40 transition-colors shadow-sm">
                       <h4 className="font-serif font-bold text-primary dark:text-cream text-base mb-1">{term.word}</h4>
                       <p className="text-xs text-gray-500 dark:text-[#8fa887] leading-relaxed mb-2">{term.definition}</p>
-                      <span className="text-[10px] text-sage dark:text-mint font-bold italic block">{term.example}</span>
+                      <span className="text-[10px] text-sage dark:text-mint font-bold block">{term.example}</span>
                     </div>
                   ))}
                 </div>
@@ -732,7 +733,7 @@ export default function MedicalFinances() {
                     <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
                       Facilities always charge inflated gross rates to insurers. If you pay out of pocket, request their lower self-pay cash discount rate.
                     </p>
-                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs italic text-gray-600 dark:text-[#8fa887]">
+                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs text-gray-600 dark:text-[#8fa887]">
                       &ldquo;I want to pay this medical bill, but I need to understand what prompt-pay or standard self-pay cash rate discounts you offer.&rdquo;
                     </div>
                   </div>
@@ -746,7 +747,7 @@ export default function MedicalFinances() {
                     <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
                       Customer support agents can rarely authorize massive settlement reductions. Escalate to supervisors or managers who possess write-off caps.
                     </p>
-                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs italic text-gray-600 dark:text-[#8fa887]">
+                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs text-gray-600 dark:text-[#8fa887]">
                       &ldquo;I would like to speak directly with an auditor or supervisor in billing to explore settlement options for this balance.&rdquo;
                     </div>
                   </div>
@@ -760,7 +761,7 @@ export default function MedicalFinances() {
                     <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
                       Institutions would rather collect 50% guaranteed today than carry unpaid balances into third-party collection cycles. Propose a lower lump sum.
                     </p>
-                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs italic text-gray-600 dark:text-[#8fa887]">
+                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs text-gray-600 dark:text-[#8fa887]">
                       &ldquo;I am prepared to pay a lump-sum of $[X] immediately to settle this account in full today. Can you authorize this settlement?&rdquo;
                     </div>
                   </div>
@@ -774,7 +775,7 @@ export default function MedicalFinances() {
                     <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
                       Hospitals routinely configure custom interest-free payment timelines. Always select this route before charging medical debts to personal credit cards.
                     </p>
-                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs italic text-gray-600 dark:text-[#8fa887]">
+                    <div className="bg-cream/40 dark:bg-charcoal/50 border border-primary/5 rounded-lg p-3 font-sans text-xs text-gray-600 dark:text-[#8fa887]">
                       &ldquo;I need to establish a monthly payment schedule. Can we establish an interest-free payment plan of $[Y] per month?&rdquo;
                     </div>
                   </div>

@@ -1941,7 +1941,7 @@ export default function USMap({ onStateSelect, selectedStateCode, onHQSelect, ac
             fontWeight={800}
             fill={hqText}
             textAnchor="middle"
-            fontFamily="'DM Sans', sans-serif"
+            fontFamily="var(--font-montserrat), sans-serif"
             style={{ pointerEvents: 'none' }}
           >
             HQ

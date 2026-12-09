@@ -28,6 +28,7 @@ export default function Footer() {
           </h4>
           <ul className="flex flex-col gap-2.5 list-none p-0 m-0">
             <li><Link href="/about" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">About Us</Link></li>
+            <li><Link href="/credibility" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Credibility</Link></li>
             <li><Link href="/courses" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Courses</Link></li>
             <li><Link href="/medical" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Medical Finances</Link></li>
             <li><Link href="/chapters" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Chapters</Link></li>

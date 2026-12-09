@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FaArrowRight, FaLocationDot, FaXmark } from 'react-icons/fa6';
 
+import Image from 'next/image';
 import PageHero from '@/components/PageHero';
 import SectionHeader from '@/components/SectionHeader';
 import RevealOnScroll from '@/components/RevealOnScroll';
@@ -12,44 +13,67 @@ import USMap, { StatePathData, statePaths } from '@/components/USMap';
 interface Chapter {
   code: string;
   name: string;
-  stateName: string;
   location: string;
+  /** When the chapter lead finished onboarding. */
+  launched: string;
   desc: string;
-  city: string;
+  photo?: string;
 }
 
+/** Active chapters, in the order they launched. */
 const activeChaptersList: Chapter[] = [
   {
-    code: 'TX',
-    name: 'Houston Chapter',
-    stateName: 'Texas',
-    location: 'Houston, Texas',
-    desc: 'Serving the greater Houston metropolitan area with financial literacy workshops and community events.',
-    city: 'Houston',
-  },
-  {
-    code: 'NJ',
-    name: 'New Jersey Chapter',
-    stateName: 'New Jersey',
-    location: 'New Jersey',
-    desc: 'Bringing financial education to communities across the Garden State.',
-    city: 'Trenton',
+    code: 'IL',
+    name: 'Chicago Chapter',
+    location: 'Chicago, Illinois',
+    launched: 'May 15, 2026',
+    desc: "Our Chicago lead received the lesson materials, completed training, and began preparing the chapter's first workshop.",
+    photo: '/images/chapters/chicago.jpg',
   },
   {
     code: 'GA',
     name: 'Atlanta Chapter',
-    stateName: 'Georgia',
     location: 'Atlanta, Georgia',
-    desc: 'Empowering Atlanta communities with essential money management skills.',
-    city: 'Atlanta',
+    launched: 'June 21, 2026',
+    desc: 'Our Atlanta lead completed training, reviewed the workshop materials, and started organizing the first session.',
+    photo: '/images/chapters/atlanta.jpg',
+  },
+  {
+    code: 'NJ',
+    name: 'New Jersey Chapter',
+    location: 'New Jersey',
+    launched: 'July 3, 2026',
+    desc: 'Our New Jersey lead received the lesson materials, completed training, and began recruiting volunteers for future workshops.',
+    photo: '/images/chapters/new-jersey.jpg',
+  },
+  {
+    code: 'WA',
+    name: 'Washington Chapter',
+    location: 'Washington',
+    launched: 'July 23, 2026',
+    desc: "Our Washington lead completed training, received the lesson materials, and started preparing the chapter's first workshop.",
   },
   {
     code: 'IL',
-    name: 'Chicago Chapter',
-    stateName: 'Illinois',
-    location: 'Chicago, Illinois',
-    desc: 'Providing accessible financial literacy resources and mentorship programs to the Windy City.',
-    city: 'Chicago',
+    name: 'Illinois Chapter',
+    location: 'Illinois',
+    launched: 'July 28, 2026',
+    desc: 'Our Illinois lead received the workshop materials, completed training, and began planning the first local session.',
+  },
+  {
+    code: 'TX',
+    name: 'Houston Chapter',
+    location: 'Houston, Texas',
+    launched: 'August 10, 2026',
+    desc: 'Our Houston lead completed training, reviewed the lesson materials, and started organizing the first chapter workshop.',
+    photo: '/images/chapters/houston.jpg',
+  },
+  {
+    code: 'CA',
+    name: 'California Chapter',
+    location: 'California',
+    launched: 'August 18, 2026',
+    desc: "Our California lead completed training, received the workshop materials, and began preparing the chapter's first session.",
   },
 ];
 
@@ -88,9 +112,10 @@ export default function Chapters() {
     }
   };
 
-  const matchingChapter = selectedState
-    ? activeChaptersList.find(c => c.code === selectedState.code)
-    : null;
+  const matchingChapters = selectedState
+    ? activeChaptersList.filter(c => c.code === selectedState.code)
+    : [];
+  const matchingChapter = matchingChapters[0] ?? null;
 
   const panelKey = isHQSelected ? 'hq' : selectedState ? selectedState.code : 'default';
 
@@ -99,8 +124,9 @@ export default function Chapters() {
       {/* Hero */}
       <PageHero
         eyebrow="Our Chapters"
-        title={<>Brightside is <em className="text-rust dark:text-mint">growing nationwide</em></>}
+        title={<>Brightside is <span className="text-rust dark:text-mint">growing nationwide</span></>}
         description="We're building a network of local chapters across the United States, bringing financial literacy education directly into communities."
+        image={{ src: '/images/site/spend-or-save-game.jpg', alt: 'A Brightside volunteer leads a spend-or-save question in class' }}
       />
 
       {/* Interactive Map Section */}
@@ -125,7 +151,7 @@ export default function Chapters() {
                     selectedStateCode={selectedState?.code || null}
                     onStateSelect={handleStateSelect}
                     onHQSelect={handleHQSelect}
-                    activeChapterCodes={activeChaptersList.map(c => c.code)}
+                    activeChapterCodes={Array.from(new Set(activeChaptersList.map(c => c.code)))}
                     isHQSelected={isHQSelected}
                   />
                 </div>
@@ -178,7 +204,7 @@ export default function Chapters() {
                       <div className="flex flex-col gap-1 mb-7">
                         {activeChaptersList.map(c => (
                           <button
-                            key={c.code}
+                            key={c.name}
                             onClick={() => selectChapterState(c.code)}
                             className="flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-primary/5 dark:hover:bg-mint/5 transition-colors text-left cursor-pointer group w-full"
                           >
@@ -189,7 +215,7 @@ export default function Chapters() {
                               <div className="font-semibold text-sm text-primary dark:text-[#e8f0e0] group-hover:text-primary-light dark:group-hover:text-mint transition-colors truncate">
                                 {c.name}
                               </div>
-                              <div className="text-[10px] text-[#9ca3af] dark:text-[#6b7d65]">{c.city}</div>
+                              <div className="text-[10px] text-[#9ca3af] dark:text-[#6b7d65]">{c.launched}</div>
                             </div>
                             <span className="w-1.5 h-1.5 rounded-full bg-mint shrink-0" />
                           </button>
@@ -274,18 +300,20 @@ export default function Chapters() {
                             Active
                           </div>
 
-                          <div className="mb-5">
-                            <div className="font-bold text-sm text-primary dark:text-[#e8f0e0] mb-1">
-                              {matchingChapter.name}
+                          {matchingChapters.map(ch => (
+                            <div key={ch.name} className="mb-5">
+                              <div className="font-bold text-sm text-primary dark:text-[#e8f0e0] mb-1">
+                                {ch.name}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[10px] text-[#9ca3af] dark:text-[#6b7d65] font-semibold uppercase tracking-wider mb-3">
+                                <FaLocationDot className="text-mint" />
+                                {ch.location} · {ch.launched}
+                              </div>
+                              <p className="text-xs text-[#6b7280] dark:text-[#8fa887] leading-relaxed">
+                                {ch.desc}
+                              </p>
                             </div>
-                            <div className="flex items-center gap-1.5 text-[10px] text-[#9ca3af] dark:text-[#6b7d65] font-semibold uppercase tracking-wider mb-3">
-                              <FaLocationDot className="text-mint" />
-                              {matchingChapter.location}
-                            </div>
-                            <p className="text-xs text-[#6b7280] dark:text-[#8fa887] leading-relaxed">
-                              {matchingChapter.desc}
-                            </p>
-                          </div>
+                          ))}
 
                           <a
                             href="mailto:brightsidefinance@gmail.com"
@@ -331,7 +359,7 @@ export default function Chapters() {
           <RevealOnScroll>
             <SectionHeader
               label="// Active Chapters"
-              title="4 chapters and counting"
+              title={`${activeChaptersList.length} chapters and counting`}
               subtitle="Each chapter is led by passionate local volunteers dedicated to improving financial literacy in their community."
             />
           </RevealOnScroll>
@@ -339,20 +367,31 @@ export default function Chapters() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mt-12">
             {activeChaptersList.map((chapter, idx) => (
               <RevealOnScroll key={chapter.name} delay={idx * 0.05}>
-                <div className="bg-white dark:bg-[#242924] border border-primary/5 dark:border-mint/10 rounded-[20px] p-6 shadow-sm hover:shadow-md hover:-translate-y-1.5 transition-all duration-300 relative overflow-hidden group h-full flex flex-col justify-between">
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-sage to-mint" />
-                  <div>
+                <div className="bg-white dark:bg-[#242924] border border-primary/5 dark:border-mint/10 rounded-[20px] shadow-sm hover:shadow-md hover:-translate-y-1.5 transition-all duration-300 relative overflow-hidden group h-full flex flex-col justify-between">
+                  {chapter.photo && (
+                    <div className="relative aspect-[4/3] overflow-hidden">
+                      <Image
+                        src={chapter.photo}
+                        alt={`Members of the Brightside ${chapter.name}`}
+                        fill
+                        sizes="(min-width: 1024px) 275px, (min-width: 768px) 50vw, 100vw"
+                        className="object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    </div>
+                  )}
+                  <div className="h-1 bg-gradient-to-r from-sage to-mint" />
+                  <div className="px-6 pt-5">
                     <h3 className="font-serif text-lg font-bold text-primary dark:text-[#e8f0e0] mb-1 group-hover:text-primary-light dark:group-hover:text-mint transition-colors">
                       {chapter.name}
                     </h3>
                     <span className="text-[10px] font-bold text-sage dark:text-mint tracking-wider uppercase block mb-4">
-                      {chapter.location}
+                      {chapter.location} · {chapter.launched}
                     </span>
                     <p className="text-xs text-[#6b7280] dark:text-[#8fa887] leading-relaxed mb-6">
                       {chapter.desc}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 text-xs text-sage dark:text-mint font-bold uppercase tracking-wider pt-4 border-t border-primary/5 dark:border-mint/5 mt-auto">
+                  <div className="flex items-center gap-1.5 text-xs text-sage dark:text-mint font-bold uppercase tracking-wider pt-4 pb-6 mx-6 border-t border-primary/5 dark:border-mint/5 mt-auto">
                     <span className="w-1.5 h-1.5 rounded-full bg-mint" />
                     Active Chapter
                   </div>

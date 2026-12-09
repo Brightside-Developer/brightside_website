@@ -22,9 +22,9 @@
   --color-warm-white: #f7f3eb;
   --color-rust: #38964e;
 
-  --font-serif: var(--font-playfair), Georgia, serif;
-  --font-sans: var(--font-dm-sans), sans-serif;
-  --font-mono: var(--font-dm-mono), monospace;
+  --font-serif: var(--font-montserrat), sans-serif;
+  --font-sans: var(--font-montserrat), sans-serif;
+  --font-mono: var(--font-montserrat), sans-serif;
 }
 
 /* ── Dark-mode token overrides ───────────────────────────────── */
@@ -54,7 +54,7 @@ body {
   overflow-y: scroll;
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* IE/Edge */
-  font-family: var(--font-dm-sans), sans-serif;
+  font-family: var(--font-montserrat), sans-serif;
   background-color: var(--color-warm-white);
   color: var(--color-charcoal);
   overflow-x: hidden;

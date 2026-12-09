@@ -24,7 +24,7 @@ There are no tests. There is no single-test runner.
 
 All pages live under `src/app/` using the App Router. Every page is a `'use client'` component. Global layout (`src/app/layout.tsx`) wraps everything in `<AuthProvider>` → `<Navbar>` → `<main>` → `<Footer>`.
 
-Pages: `/` (home), `/about`, `/courses`, `/chapters`, `/medical`, `/partnerships`, `/simulator`, `/auth`, `/account`, `/settings`.
+Pages: `/` (home), `/about`, `/credibility`, `/courses`, `/chapters`, `/medical`, `/partnerships`, `/simulator`, `/auth`, `/account`, `/settings`.
 
 ### Auth
 
@@ -38,6 +38,7 @@ Pages: `/` (home), `/about`, `/courses`, `/chapters`, `/medical`, `/partnerships
 - `stock_history` — per-symbol JSONB array of `{ date, price }` objects, capped at 5 years.
 - `game_state` — per-user portfolio simulator state (`cash`, `holdings` JSONB). Realtime-enabled.
 - `profiles` — user profile data linked to `auth.users` by UUID.
+- `course_progress` — per-user curriculum progress (`completed` JSONB of lesson slugs per program, `last_program`, `last_lesson`). Created by `supabase/migrations/20261207_course_progress.sql`.
 
 RLS is enabled on all tables. `stocks` and `stock_history` are public read. `game_state` and `profiles` are user-scoped. The Python updater uses the `SUPABASE_SERVICE_ROLE_KEY` (bypasses RLS).
 
@@ -64,7 +65,7 @@ Tailwind v4 is used with a custom theme defined in `src/app/globals.css` via `@t
 | `charcoal` | `#1c1f1a` | — |
 | `warm-white` | `#f5f6f0` | — |
 
-Fonts: `font-serif` → Playfair Display, `font-sans` → DM Sans (default body), `font-mono` → DM Mono.
+Fonts: every token (`font-serif`, `font-sans`, `font-mono`) maps to Montserrat. Do not use italic text anywhere on the site.
 
 Two glassmorphism classes for the navbar: `.glass-nav` (default) and `.glass-nav-scrolled` (after scrolling 20px). Both have dark overrides.
 
@@ -95,3 +96,7 @@ The simulator is served at `simulator.brightsidefinance.org` from this same app.
 ### Editorial layout
 
 Home, Medical and Partnerships use the shared section blocks in `src/components/Editorial.tsx`: `EditorialHero`, `IntroBlock`, `QuoteBand`, `NumberedList`, `Split`, `ThreeUp`, `FAQ` and `CTABand`. Each follows the pattern eyebrow, then serif headline, then short body.
+
+### Curriculum
+
+Lesson content lives in `src/data/curriculum/` (one file per program, typed by `types.ts`). Lesson pages are statically generated at `/courses/[program]/[lesson]`. `useCourseProgress()` (`src/lib/courseProgress.ts`) keeps progress in localStorage and, for signed-in users, syncs it to `course_progress` (merging guest progress on sign-in). `/courses` shows a "continue where you left off" card from that state.

@@ -12,6 +12,7 @@ import {
   Button,
   TextLink,
   Eyebrow,
+  PhotoBand,
 } from '@/components/Editorial';
 
 const PARTNER_FORM_URL =
@@ -70,6 +71,7 @@ export default function Partnerships() {
   return (
     <div className="flex flex-col">
       <EditorialHero
+        image={{ src: '/images/site/volunteer-with-class.jpg', alt: 'Students raise their hands as a Brightside volunteer walks through the class' }}
         eyebrow="Partnerships"
         title={<>Together, we go further.</>}
         subtitle="We partner with organizations that share our mission of making financial literacy accessible to everyone."
@@ -91,6 +93,12 @@ export default function Partnerships() {
           we couldn&apos;t reach on our own.
         </p>
       </IntroBlock>
+
+      <PhotoBand
+        src="/images/site/team-break.jpg"
+        alt="Brightside volunteers preparing between workshop sessions"
+        caption="Brightside volunteers between sessions · Corbell Elementary"
+      />
 
       <QuoteBand
         quote={<>Every partnership is another community where money skills are taught, not left to chance.</>}

@@ -37,6 +37,7 @@ export default function Navbar() {
 
   const navLinks = [
     { name: 'About', path: '/about' },
+    { name: 'Credibility', path: '/credibility' },
     { name: 'Courses', path: '/courses' },
     { name: 'Medical', path: '/medical' },
     { name: 'Chapters', path: '/chapters' },
@@ -91,7 +92,7 @@ export default function Navbar() {
         </Link>
 
         {/* Desktop nav links */}
-        <ul className="hidden lg:flex items-center gap-0.5 list-none mx-3">
+        <ul className="hidden lg:flex items-center gap-1.5 xl:gap-3 list-none mx-4">
           {navLinks.map((link) => {
             const isActive = pathname === link.path;
             return (
