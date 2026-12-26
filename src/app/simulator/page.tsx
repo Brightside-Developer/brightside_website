@@ -2,10 +2,12 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { SIMULATOR_AUTH_URL } from '@/lib/site';
+import { SIMULATOR_AUTH_URL, useSiteHref } from '@/lib/site';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
+import AdminPanel from '@/components/simulator/AdminPanel';
+import type { PriceFile } from '@/lib/marketFeed';
 import { Chart, registerables } from 'chart.js/auto';
 import {
   FaChevronDown,
@@ -40,8 +42,7 @@ interface StockData {
   avg_daily_chg?: number;
 }
 
-// Single source of truth for mapping a raw `stocks` row (from a fetch or a
-// realtime payload) into StockData. Keeps the 18 columns in one place so
+// Single source of truth for mapping a raw `stocks` row into StockData. Keeps the 18 columns in one place so
 // adding/renaming a column only touches here.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapRowToStock(row: any): StockData {
@@ -77,15 +78,21 @@ interface ShortPosition {
   avgShortPrice: number;
 }
 
+type OrderType = 'BUY' | 'SELL' | 'SHORT' | 'COVER';
+
 interface TradeEntry {
   id: string;
   date: string;
-  type: 'BUY' | 'SELL' | 'SHORT' | 'COVER';
+  type: OrderType | 'SPLIT' | 'DIVIDEND' | 'MERGER' | 'WRITEOFF';
   ticker: string;
   name: string;
   shares: number;
   price: number;
   total: number;
+  note?: string | null;
+  firstPrice?: number | null;  // the price before the nightly check or a correction changed it
+  corrected?: boolean;
+  cancelled?: boolean;
 }
 
 interface PortfolioSnapshot {
@@ -103,17 +110,44 @@ interface Competition {
   status: string;       // 'open' | 'active' | 'ended' etc.
   created_at: string;
   visibility: string;
-  join_code: string;
+}
+
+const COMPETITION_COLUMNS = 'id, name, admin_user_id, starting_cash, start_date, end_date, status, created_at, visibility';
+
+interface Team {
+  id: string;
+  name: string;
+  cash: number;
+  holdings: Record<string, unknown>;
+  total_value: number;
+  closed_trades: number;
+  winning_trades: number;
+  members: { name: string; joined: boolean; me: boolean }[];
+}
+
+// An order placed while the market was closed. It fills at the next opening price.
+interface PendingOrder {
+  id: number;
+  team_id: string | null;
+  type: OrderType;
+  symbol: string;
+  shares: number;
+  status: 'pending' | 'filled' | 'rejected' | 'cancelled';
+  reason: string | null;
+  created_at: string;
+}
+
+interface MarketStatus {
+  state: 'open' | 'opening' | 'closed' | 'stale';
+  session_open: string | null;
 }
 
 interface LeaderboardEntry {
-  uid: string;
+  rank: number;
   display_name: string;
-  photo_url: string | null;
   total_value: number;
   return_pct: number;
-  updated_at: string;
-  enrolled_at?: string;
+  is_mine: boolean;
 }
 
 type CompStatus = 'enrolling' | 'active' | 'ended';
@@ -121,22 +155,86 @@ type CompStatus = 'enrolling' | 'active' | 'ended';
 function getCompStatus(comp: Competition): CompStatus {
   const s = comp.status?.toLowerCase() ?? '';
   if (s === 'ended' || s === 'completed' || s === 'closed') return 'ended';
-  if (s === 'active') return 'active';
-  if (s === 'open' || s === 'enrolling') return 'enrolling';
-  // fallback to date-based
-  const now = new Date();
-  const start = new Date(comp.start_date);
-  const end = new Date(comp.end_date);
-  if (now > end) return 'ended';
-  if (now >= start) return 'active';
+  // Otherwise by date in New York, like the server, which decides whether a trade is allowed.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  if (today > comp.end_date) return 'ended';
+  if (today >= comp.start_date) return 'active';
   return 'enrolling';
 }
 
+// Competition dates have no time zone. new Date('2027-02-01') would be Jan 31 in the US.
+function formatDay(date: string) {
+  return new Date(`${date}T00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+// Splits the stored holdings JSON (shorts use SHORT:<symbol> keys) into longs and shorts.
+function normalizeHoldings(raw: Record<string, unknown>) {
+  const normalizedHoldings: Record<string, Holding> = {};
+  const normalizedShorts: Record<string, ShortPosition> = {};
+  Object.keys(raw).forEach(key => {
+    if (key.startsWith('SHORT:')) {
+      const val = raw[key] as { shares?: number; avgShortPrice?: number } | null;
+      normalizedShorts[key.slice(6)] = { shares: val?.shares || 0, avgShortPrice: val?.avgShortPrice || 0 };
+    } else {
+      const val = raw[key] as number | { shares?: number; avgCost?: number } | null;
+      normalizedHoldings[key] = typeof val === 'number'
+        ? { shares: val, avgCost: 0 }
+        : { shares: (val as { shares?: number })?.shares || 0, avgCost: (val as { avgCost?: number })?.avgCost || 0 };
+    }
+  });
+  return { normalizedHoldings, normalizedShorts };
+}
+
+const TRADE_LOG_LIMIT = 200;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapRowToTrade(row: any): TradeEntry {
+  return {
+    id: String(row.id),
+    date: row.created_at,
+    type: row.type,
+    ticker: row.symbol,
+    name: row.name || row.symbol,
+    shares: row.shares,
+    price: row.price,
+    total: row.total,
+    note: row.note,
+    firstPrice: row.first_price,
+    corrected: !!row.corrected_at,
+    cancelled: row.voided,
+  };
+}
+
+// Trade history from the server. Trades made before portfolio_log existed are only in
+// this browser's cache, so older cached entries are kept after the server ones.
+async function fetchTradeLog(owner: { uid: string } | { team_id: string }, cached: TradeEntry[]): Promise<TradeEntry[]> {
+  const isTeam = 'team_id' in owner;
+  const { data, error } = await supabase.from('portfolio_log')
+    .select('id, created_at, type, symbol, name, shares, price, total, note, first_price, corrected_at, voided')
+    .match(owner)
+    .order('id', { ascending: false })
+    .limit(TRADE_LOG_LIMIT);
+  if (error || !data) {
+    console.error('trade log load error:', error?.message);
+    return cached;
+  }
+  const trades = data.filter(r => r.symbol).map(mapRowToTrade);
+  if (isTeam) return trades;
+  const ids = new Set(trades.map(t => t.id));
+  const oldest = trades.length ? Date.parse(trades[trades.length - 1].date) : Infinity;
+  const older = cached.filter(t => !ids.has(t.id) && Date.parse(t.date) < oldest);
+  return [...trades, ...older].slice(0, TRADE_LOG_LIMIT);
+}
+
+function readCachedTrades(key: string): TradeEntry[] {
+  try { return JSON.parse(localStorage.getItem(key) ?? '[]'); } catch { return []; }
+}
+
 export default function Simulator() {
-  const { user, authLoading, isBanned } = useAuth();
+  const { user, authLoading, isBanned, isAdmin } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'portfolio' | 'stocks'>('portfolio');
-  const [gameMode, setGameMode] = useState<'main' | 'competition' | 'leaderboard'>('main');
+  const [gameMode, setGameMode] = useState<'main' | 'competition' | 'leaderboard' | 'admin'>('main');
   const [cash, setCash] = useState<number>(100000.0);
   const [holdings, setHoldings] = useState<Record<string, Holding>>({});
   const [marketData, setMarketData] = useState<Record<string, StockData>>({});
@@ -164,6 +262,7 @@ export default function Simulator() {
   const [isDark, setIsDark] = useState<boolean>(false);
   const [marketLoading, setMarketLoading] = useState<boolean>(true);
   const [tradeInFlight, setTradeInFlight] = useState<boolean>(false);
+  const pendingOrder = useRef<{ key: string; id: string } | null>(null);
 
   const [tradeLog, setTradeLog] = useState<TradeEntry[]>([]);
   const [watchlist, setWatchlist] = useState<string[]>([]);
@@ -176,26 +275,30 @@ export default function Simulator() {
   const STOCKS_PER_PAGE = 50;
 
   const [competition, setCompetition] = useState<Competition | null>(null);
-  const [compEnrolled, setCompEnrolled] = useState(false);
+  const [team, setTeam] = useState<Team | null>(null);
+  const [orders, setOrders] = useState<PendingOrder[]>([]);
+  const [market, setMarket] = useState<MarketStatus | null>(null);
+  const [checkedDay, setCheckedDay] = useState<string | null>(null);
+  const siteHref = useSiteHref();
   const [compCash, setCompCash] = useState(100000);
   const [compHoldings, setCompHoldings] = useState<Record<string, Holding>>({});
   const [compTradeLog, setCompTradeLog] = useState<TradeEntry[]>([]);
   const [compSnapshots, setCompSnapshots] = useState<PortfolioSnapshot[]>([]);
   const [compLoading, setCompLoading] = useState(false);
   const [compRetry, setCompRetry] = useState(0);
-  const [enrolling, setEnrolling] = useState(false);
 
   const [lbTab, setLbTab] = useState<'main' | 'competition'>('main');
   const [mainLb, setMainLb] = useState<LeaderboardEntry[]>(() => {
-    try { return JSON.parse(localStorage.getItem('lb_main') ?? '[]'); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem('lb_practice') ?? '[]'); } catch { return []; }
   });
   const [compLb, setCompLb] = useState<LeaderboardEntry[]>(() => {
-    try { return JSON.parse(localStorage.getItem('lb_comp') ?? '[]'); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem('lb_teams') ?? '[]'); } catch { return []; }
   });
   const [lbLoading, setLbLoading] = useState(false);
   const [lbLoaded, setLbLoaded] = useState(false);
   const [lbError, setLbError] = useState(false);
   const [compError, setCompError] = useState(false);
+  const [pageOpenedAt] = useState(() => Date.now());
 
   const portfolioChartRef = useRef<HTMLCanvasElement | null>(null);
   const compPortfolioChartRef = useRef<HTMLCanvasElement | null>(null);
@@ -277,64 +380,63 @@ export default function Simulator() {
   }, []);
 
   useEffect(() => {
-    // Channel must be created synchronously before any async work so the
-    // cleanup closure captures it and React StrictMode double-invoke doesn't
-    // try to add callbacks to an already-subscribed channel.
-    const channel = supabase
-      .channel('public:stocks')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'stocks' }, payload => {
-        const updated = payload.new as StockData & { symbol: string };
-        if (updated && updated.symbol) {
-          setMarketData(prev => ({
-            ...prev,
-            [updated.symbol]: mapRowToStock(updated),
-          }));
+    // Prices come from two shared, cached files instead of the database: the full list once,
+    // then a small price file every minute. `asOf` is the time of the prices we already have.
+    let mounted = true;
+    let loaded = false;
+    let busy = false;
+    let asOf: string | null = null;
+
+    const loadStocks = async () => {
+      const res = await fetch('/api/stocks');
+      if (!res.ok) throw new Error(`stocks: ${res.status}`);
+      const { as_of, stocks } = await res.json() as { as_of: string | null; stocks: StockData[] };
+      if (!mounted) return;
+      const fullMarket = Object.fromEntries(stocks.map(row => [row.symbol, mapRowToStock(row)]));
+      setMarketData(prev => ({ ...prev, ...fullMarket }));
+      setMarketLoading(false);
+      asOf = as_of;
+      loaded = true;
+      try { localStorage.setItem('market_data_lite', JSON.stringify(fullMarket)); } catch {}
+    };
+
+    const loadPrices = async () => {
+      const res = await fetch(`/api/prices${asOf ? `?since=${encodeURIComponent(asOf)}` : ''}`);
+      if (!res.ok) throw new Error(`prices: ${res.status}`);
+      const { as_of, prices } = await res.json() as PriceFile;
+      // The cache can briefly hold an older file than the one we have.
+      if (!mounted || !prices || (asOf && as_of && Date.parse(as_of) <= Date.parse(asOf))) return;
+      asOf = as_of;
+      setMarketData(prev => {
+        const next = { ...prev };
+        for (const [symbol, [price, change, changePercent, dayHigh, dayLow, volume]] of Object.entries(prices)) {
+          if (next[symbol]) next[symbol] = { ...next[symbol], price, change, changePercent, dayHigh: dayHigh ?? undefined, dayLow: dayLow ?? undefined, volume: volume ?? 0 };
         }
-      })
-      .subscribe();
+        return next;
+      });
+    };
 
-    const loadMarketData = async () => {
-      const PAGE_SIZE = 500;
-      let from = 0;
-      let keepGoing = true;
-      const fullMarket: Record<string, StockData> = {};
-
-      while (keepGoing) {
-        const { data, error } = await supabase
-          .from('stocks')
-          .select('*')
-          .order('symbol')
-          .range(from, from + PAGE_SIZE - 1);
-
-        if (error) { console.error('Supabase stocks fetch error:', error); break; }
-
-        if (data && data.length > 0) {
-          data.forEach(row => {
-            fullMarket[row.symbol] = mapRowToStock(row);
-          });
-
-          setMarketData(prev => {
-            const updated = { ...prev, ...fullMarket };
-            const liteCache: Record<string, Omit<StockData, 'symbol'>> = {};
-            Object.keys(updated).forEach(sym => {
-              const { symbol: _symbol, ...rest } = updated[sym];
-              liteCache[sym] = rest;
-            });
-            localStorage.setItem('market_data_lite', JSON.stringify(liteCache));
-            return updated;
-          });
-
-          setMarketLoading(false);
-          from += PAGE_SIZE;
-          keepGoing = data.length === PAGE_SIZE;
-        } else {
-          keepGoing = false;
-        }
+    const update = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        if (!loaded) await loadStocks();
+        if (mounted) await loadPrices();
+      } catch (e) {
+        console.error('price update error:', e); // keeps the prices on screen and tries again in a minute
+      } finally {
+        busy = false;
       }
     };
 
-    loadMarketData();
-    return () => { supabase.removeChannel(channel); };
+    update();
+    const timer = setInterval(update, 60_000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
   }, []);
 
   // Soft timeout: resolves to fallback instead of rejecting, so one slow query
@@ -342,6 +444,90 @@ export default function Simulator() {
   function withTimeout<T>(p: PromiseLike<T>, ms: number, fallback: T): Promise<T> {
     return Promise.race([Promise.resolve(p), new Promise<T>(resolve => setTimeout(() => resolve(fallback), ms))]);
   }
+
+  const applyTeam = useCallback((t: Team) => {
+    setTeam(t);
+    setCompCash(t.cash);
+    const { normalizedHoldings, normalizedShorts } = normalizeHoldings(t.holdings || {});
+    setCompHoldings(normalizedHoldings);
+    setCompShorts(normalizedShorts);
+  }, []);
+
+  // Counts trades and resets made here, so an answer that was already on its way can't undo them on screen.
+  const localChanges = useRef(0);
+  const gameUpdatedAt = useRef<string | null>(null);
+
+  // Main game: picks up filled orders, splits and automatic closing done on the server.
+  const loadGame = useCallback(async (uid: string, isMounted: () => boolean) => {
+    const before = localChanges.current;
+    const { data, error } = await supabase.from('game_state').select('cash, holdings, updated_at').eq('uid', uid).maybeSingle();
+    if (error) { console.error('portfolio check error:', error.message); return; }
+    if (!data || !isMounted() || before !== localChanges.current || data.updated_at === gameUpdatedAt.current) return;
+    gameUpdatedAt.current = data.updated_at;
+    const { normalizedHoldings, normalizedShorts } = normalizeHoldings(data.holdings || {});
+    setCash(data.cash);
+    setHoldings(normalizedHoldings);
+    setShorts(normalizedShorts);
+    try { localStorage.setItem('game_state', JSON.stringify({ cash: data.cash, holdings: normalizedHoldings })); } catch {}
+    const log = await fetchTradeLog({ uid }, readCachedTrades('trade_log'));
+    if (!isMounted() || before !== localChanges.current) return;
+    setTradeLog(log);
+    try { localStorage.setItem('trade_log', JSON.stringify(log)); } catch {}
+  }, []);
+
+  // my_team also links this account to its team the first time, by confirmed email.
+  const loadTeam = useCallback(async (compId: string, isMounted: () => boolean) => {
+    const before = localChanges.current;
+    const { data, error } = await supabase.rpc('my_team', { p_competition_id: compId });
+    if (error) { console.error('team load error:', error.message); return; }
+    if (!isMounted() || before !== localChanges.current) return;
+    if (!data) { setTeam(null); return; }
+    applyTeam(data as Team);
+    const logKey = `comp_trade_log_${compId}`;
+    const log = await fetchTradeLog({ team_id: (data as Team).id }, readCachedTrades(logKey));
+    if (!isMounted() || before !== localChanges.current) return;
+    setCompTradeLog(log);
+    try { localStorage.setItem(logKey, JSON.stringify(log)); } catch {}
+  }, [applyTeam]);
+
+  const loadOrders = useCallback(async () => {
+    const [{ data: status }, { data: rows }, { data: feed }] = await Promise.all([
+      supabase.rpc('market_status').maybeSingle(),
+      supabase.from('pending_orders').select('id, team_id, type, symbol, shares, status, reason, created_at').order('id', { ascending: false }).limit(100),
+      supabase.from('price_feed_status').select('prices_checked_day').maybeSingle(),
+    ]);
+    if (feed) setCheckedDay(feed.prices_checked_day);
+    if (status) setMarket(status as MarketStatus);
+    if (rows) setOrders(rows as PendingOrder[]);
+  }, []);
+
+  // Orders fill on the server, and a teammate can trade at any time, so check once a minute while the page is visible.
+  const competitionId = competition?.id;
+  useEffect(() => {
+    if (!user?.id) return;
+    let mounted = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadOrders();
+    const uid = user.id;
+    const check = () => {
+      if (document.hidden) return;
+      loadOrders();
+      loadGame(uid, () => mounted);
+      if (competitionId) loadTeam(competitionId, () => mounted);
+    };
+    const t = setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    return () => { mounted = false; clearInterval(t); document.removeEventListener('visibilitychange', check); };
+  }, [user?.id, competitionId, loadOrders, loadGame, loadTeam]);
+
+  // Stocks that left the list (is_active = false) are not in the market data, but people may still hold them.
+  const heldSymbols = [...new Set([holdings, shorts, compHoldings, compShorts].flatMap(h => Object.keys(h)))].sort().join(',');
+  useEffect(() => {
+    if (marketLoading || !heldSymbols) return;
+    supabase.from('stocks').select('*').eq('is_active', false).in('symbol', heldSymbols.split(',')).then(({ data }) => {
+      if (data?.length) setMarketData(prev => ({ ...prev, ...Object.fromEntries(data.map(row => [row.symbol, mapRowToStock(row)])) }));
+    });
+  }, [heldSymbols, marketLoading]);
 
   useEffect(() => {
     // Gate on user (from the cached token) NOT the React `session` state —
@@ -351,40 +537,11 @@ export default function Simulator() {
     if (!user?.id) return;
     let mounted = true;
 
-    const normalizeHoldings = (raw: Record<string, unknown>) => {
-      const normalizedHoldings: Record<string, Holding> = {};
-      const normalizedShorts: Record<string, ShortPosition> = {};
-      Object.keys(raw).forEach(key => {
-        if (key.startsWith('SHORT:')) {
-          const val = raw[key] as { shares?: number; avgShortPrice?: number } | null;
-          normalizedShorts[key.slice(6)] = { shares: val?.shares || 0, avgShortPrice: val?.avgShortPrice || 0 };
-        } else {
-          const val = raw[key] as number | { shares?: number; avgCost?: number } | null;
-          normalizedHoldings[key] = typeof val === 'number'
-            ? { shares: val, avgCost: 0 }
-            : { shares: (val as { shares?: number })?.shares || 0, avgCost: (val as { avgCost?: number })?.avgCost || 0 };
-        }
-      });
-      return { normalizedHoldings, normalizedShorts };
-    };
-
-    const stateChannel = supabase
-      .channel('game_state_updates')
-      .on('postgres_changes', {
-        event: 'UPDATE', schema: 'public', table: 'game_state',
-        filter: `uid=eq.${user.id}`,
-      }, payload => {
-        if (payload.new) {
-          const newCash = (payload.new as { cash?: number; holdings?: Record<string, unknown> }).cash ?? 100000.0;
-          const raw = (payload.new as { cash?: number; holdings?: Record<string, unknown> }).holdings || {};
-          const { normalizedHoldings, normalizedShorts } = normalizeHoldings(raw as Record<string, unknown>);
-          setCash(newCash);
-          setHoldings(normalizedHoldings);
-          setShorts(normalizedShorts);
-          localStorage.setItem('game_state', JSON.stringify({ cash: newCash, holdings: normalizedHoldings }));
-        }
-      })
-      .subscribe();
+    fetchTradeLog({ uid: user.id }, readCachedTrades('trade_log')).then(log => {
+      if (!mounted) return;
+      setTradeLog(log);
+      try { localStorage.setItem('trade_log', JSON.stringify(log)); } catch {}
+    });
 
     const loadAll = async () => {
       if (mounted) { setCompLoading(true); setCompError(false); }
@@ -400,7 +557,7 @@ export default function Simulator() {
             20000, TIMED_OUT
           ),
           withTimeout<any>(
-            supabase.from('competitions').select('*').order('start_date', { ascending: false }).limit(1),
+            supabase.from('competitions').select(COMPETITION_COLUMNS).order('start_date', { ascending: false }).limit(1),
             20000, { data: null, error: null }
           ),
         ]);
@@ -420,14 +577,12 @@ export default function Simulator() {
         } else if (!gsResult.error) {
           // Null read with no error: either a genuine new user OR an auth race
           // where the JWT wasn't attached yet. Create the row only if absent
-          // (ignoreDuplicates won't overwrite existing data), but do NOT reset
+          // (ensure_game_state won't overwrite existing data), but do NOT reset
           // the UI state — a genuine new user already shows the 100k/{} defaults,
           // and a false-null keeps whatever the cache loaded. This prevents the
           // "portfolio reset to 100k" bug without depending on session state.
-          await supabase.from('game_state').upsert(
-            { uid: user.id, cash: 100000.0, holdings: {} },
-            { onConflict: 'uid', ignoreDuplicates: true }
-          );
+          const { error } = await supabase.rpc('ensure_game_state');
+          if (error) console.error('ensure_game_state error:', error.message);
         } else {
           console.warn('game_state load timed out — keeping cached state');
         }
@@ -440,8 +595,8 @@ export default function Simulator() {
         const comp = compsResult.data[0] as Competition;
         setCompetition(comp);
 
-        // Restore this competition's trade log + chart snapshots from localStorage
-        // (they're not stored server-side, so without this they reset on every reload).
+        // Show the cached trade log first; the server copy replaces it below.
+        // Chart snapshots are not stored server-side, so localStorage is their only copy.
         try {
           const ctl = localStorage.getItem(`comp_trade_log_${comp.id}`);
           if (ctl) setCompTradeLog(JSON.parse(ctl));
@@ -449,24 +604,7 @@ export default function Simulator() {
           if (csnaps) setCompSnapshots(JSON.parse(csnaps));
         } catch {}
 
-        // competition_portfolios must wait for comp.id — fire after competitions resolves.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const enrollResult = await withTimeout<any>(
-          supabase.from('competition_portfolios').select('cash, holdings, total_value')
-            .eq('uid', user.id).eq('competition_id', comp.id).maybeSingle(),
-          20000, { data: null, error: null }
-        );
-
-        if (!mounted) return;
-        if (enrollResult.error) console.error('enrollment fetch error:', enrollResult.error?.message);
-        if (!enrollResult.error && enrollResult.data) {
-          const enrollment = enrollResult.data;
-          setCompEnrolled(true);
-          setCompCash(enrollment.cash ?? comp.starting_cash);
-          const { normalizedHoldings, normalizedShorts } = normalizeHoldings(enrollment.holdings || {});
-          setCompHoldings(normalizedHoldings);
-          setCompShorts(normalizedShorts);
-        }
+        await loadTeam(comp.id, () => mounted);
       } catch (e) {
         console.error('loadAll error:', e);
         if (mounted) setCompError(true);
@@ -478,9 +616,16 @@ export default function Simulator() {
     loadAll();
     return () => {
       mounted = false;
-      supabase.removeChannel(stateChannel);
     };
-  }, [user?.id, compRetry]);
+  }, [user?.id, compRetry, loadTeam]);
+
+  // Visitors who are not logged in can still see the competition and its leaderboard.
+  useEffect(() => {
+    if (authLoading || user) return;
+    supabase.from('competitions').select(COMPETITION_COLUMNS).order('start_date', { ascending: false }).limit(1).then(({ data }) => {
+      if (data?.[0]) setCompetition(data[0] as Competition);
+    });
+  }, [authLoading, user]);
 
   const { totalValue, returnAmt, returnPct, holdingsList } = useMemo(() => {
     let holdingsTotal = 0;
@@ -757,159 +902,77 @@ export default function Simulator() {
       .slice(0, 8);
   }, [searchQuery, marketData]);
 
-  const processTrade = async (type: 'BUY' | 'SELL' | 'SHORT' | 'COVER', ticker: string, qty: number, mode: 'main' | 'competition' = 'main') => {
+  // The server decides the price, checks cash and dates, and saves the trade (see place_trade
+  // in supabase/migrations). The browser only sends the order and shows the result.
+  const processTrade = async (type: OrderType, ticker: string, qty: number, mode: 'main' | 'competition' = 'main') => {
     if (!user) return { error: 'Please log in to trade.' };
     if (tradeInFlight) return { error: 'Transaction in progress. Please wait...' };
+    if (mode === 'competition' && !competition) return { error: 'No competition loaded.' };
+    const compId = mode === 'competition' ? competition!.id : null;
 
-    // Competition trades are only allowed within the competition window.
-    if (mode === 'competition') {
-      if (!competition) return { error: 'No competition loaded.' };
-      const now = new Date();
-      const start = new Date(competition.start_date);
-      const end = new Date(competition.end_date);
-      end.setHours(23, 59, 59, 999); // end_date is a DATE — include the whole final day
-      if (now < start) return { error: `Trading opens ${start.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}.` };
-      if (now > end) return { error: 'This competition has ended — trading is closed.' };
-    }
+    // After a timeout we can't tell whether the trade went through. Retrying the same order
+    // reuses its request id, so the server returns the first result instead of trading twice.
+    const orderKey = [compId, type, ticker, qty].join('|');
+    if (pendingOrder.current?.key !== orderKey) pendingOrder.current = { key: orderKey, id: crypto.randomUUID() };
 
     setTradeInFlight(true);
-
     try {
-      const price = marketData[ticker]?.price;
-      if (!price) return { error: 'Market data unavailable.' };
-      const cost = price * qty;
-      if (cost < 0 || isNaN(cost)) return { error: 'Invalid transaction calculation.' };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await withTimeout<any>(
+        supabase.rpc('place_trade', {
+          p_type: type,
+          p_symbol: ticker,
+          p_shares: qty,
+          p_request_id: pendingOrder.current.id,
+          p_competition_id: compId,
+        }),
+        10000,
+        { data: null, error: { message: 'Request timed out — try again.' } }
+      );
 
-      const currentCash = mode === 'competition' ? compCash : cash;
-      const currentHoldings = mode === 'competition' ? compHoldings : holdings;
-      const currentShorts = mode === 'competition' ? compShorts : shorts;
+      if (error) {
+        // An error code means the server answered and rejected the order, so the id is finished.
+        if (error.code) pendingOrder.current = null;
+        console.error('Trade error:', error);
+        return { error: error.message || 'Failed to save trade. Check your connection.' };
+      }
+      pendingOrder.current = null;
 
-      const updatedHoldings = { ...currentHoldings };
-      const updatedShorts = { ...currentShorts };
-      if (!updatedHoldings[ticker]) updatedHoldings[ticker] = { shares: 0, avgCost: 0 };
-      const holding = updatedHoldings[ticker];
-      let newCash = currentCash;
-
-      if (type === 'BUY') {
-        if (cost > currentCash) return { error: 'Insufficient buying power.' };
-        newCash -= cost;
-        const existingVal = holding.shares * holding.avgCost;
-        holding.shares += qty;
-        holding.avgCost = (existingVal + cost) / holding.shares;
-      } else if (type === 'SELL') {
-        if (holding.shares < qty) return { error: 'Insufficient shares to sell.' };
-        newCash += cost;
-        holding.shares -= qty;
-        if (holding.shares === 0) delete updatedHoldings[ticker];
-      } else if (type === 'SHORT') {
-        // Receive proceeds, add to short positions
-        newCash += cost;
-        if (!updatedShorts[ticker]) updatedShorts[ticker] = { shares: 0, avgShortPrice: 0 };
-        const existing = updatedShorts[ticker];
-        const totalShares = existing.shares + qty;
-        updatedShorts[ticker] = {
-          shares: totalShares,
-          avgShortPrice: (existing.shares * existing.avgShortPrice + cost) / totalShares,
-        };
-        // Clean up empty long holding we pre-created
-        if (updatedHoldings[ticker]?.shares === 0) delete updatedHoldings[ticker];
-      } else if (type === 'COVER') {
-        if (!currentShorts[ticker] || currentShorts[ticker].shares < qty)
-          return { error: 'No short position to cover.' };
-        if (cost > currentCash) return { error: 'Insufficient cash to cover.' };
-        newCash -= cost;
-        updatedShorts[ticker] = { ...updatedShorts[ticker], shares: updatedShorts[ticker].shares - qty };
-        if (updatedShorts[ticker].shares === 0) delete updatedShorts[ticker];
-        // Clean up empty long holding we pre-created
-        if (updatedHoldings[ticker]?.shares === 0) delete updatedHoldings[ticker];
+      if (data.status === 'pending') {
+        loadOrders();
+        return { success: true, pending: true };
       }
 
-      const newHoldingsValue = Object.keys(updatedHoldings).reduce((sum, sym) => {
-        const h = updatedHoldings[sym];
-        return sum + h.shares * (marketData[sym]?.price ?? h.avgCost);
-      }, 0);
-      const newShortLiability = Object.keys(updatedShorts).reduce((sum, sym) => {
-        return sum + updatedShorts[sym].shares * (marketData[sym]?.price ?? updatedShorts[sym].avgShortPrice);
-      }, 0);
-      const newTotal = newCash + newHoldingsValue - newShortLiability;
-
-      // Merge shorts into holdings for DB storage using SHORT: prefix keys
-      const dbHoldings = {
-        ...updatedHoldings,
-        ...Object.fromEntries(
-          Object.entries(updatedShorts).map(([sym, pos]) => [`SHORT:${sym}`, pos])
-        ),
+      localChanges.current++;
+      const { normalizedHoldings, normalizedShorts } = normalizeHoldings(data.holdings);
+      const entry = mapRowToTrade(data.trade);
+      const addEntry = (key: string) => (prev: TradeEntry[]) => {
+        const updated = [entry, ...prev.filter(t => t.id !== entry.id)].slice(0, TRADE_LOG_LIMIT);
+        try { localStorage.setItem(key, JSON.stringify(updated)); } catch {}
+        return updated;
       };
 
-      if (mode === 'competition') {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { error } = await withTimeout<any>(
-          supabase.from('competition_portfolios').update({
-            cash: newCash,
-            holdings: dbHoldings,
-            total_value: newTotal,
-            updated_at: new Date().toISOString(),
-          }).eq('uid', user.id).eq('competition_id', competition!.id),
-          10000,
-          { error: { message: 'Request timed out — try again.' } }
-        );
-
-        if (error) { console.error('Competition trade persist error:', error); return { error: error.message ?? 'Failed to save trade. Check your connection.' }; }
-
-        setCompCash(newCash);
-        setCompHoldings(updatedHoldings);
-        setCompShorts(updatedShorts);
-
-        const entry: TradeEntry = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          date: new Date().toISOString(),
-          type, ticker,
-          name: marketData[ticker]?.name || ticker,
-          shares: qty, price, total: cost,
-        };
-        const cid = competition!.id;
-        setCompTradeLog(prev => {
-          const updated = [entry, ...prev].slice(0, 200);
-          try { localStorage.setItem(`comp_trade_log_${cid}`, JSON.stringify(updated)); } catch {}
-          return updated;
-        });
+      if (compId) {
+        setCompCash(data.cash);
+        setCompHoldings(normalizedHoldings);
+        setCompShorts(normalizedShorts);
+        setCompTradeLog(addEntry(`comp_trade_log_${compId}`));
         const now = Date.now();
         setCompSnapshots(prev => {
-          const updated = [...prev, { t: now, v: newTotal }].slice(-365);
-          try { localStorage.setItem(`comp_snapshots_${cid}`, JSON.stringify(updated)); } catch {}
+          const updated = [...prev, { t: now, v: data.total_value }].slice(-365);
+          try { localStorage.setItem(`comp_snapshots_${compId}`, JSON.stringify(updated)); } catch {}
           return updated;
         });
       } else {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { error } = await withTimeout<any>(
-          supabase.from('game_state').update({ cash: newCash, holdings: dbHoldings, total_value: newTotal, updated_at: new Date().toISOString() }).eq('uid', user.id),
-          10000,
-          { error: { message: 'Request timed out — try again.' } }
-        );
-
-        if (error) { console.error('Trade persist error:', error); return { error: error.message ?? 'Failed to save trade. Check your connection.' }; }
-
-        setCash(newCash);
-        setHoldings(updatedHoldings);
-        setShorts(updatedShorts);
-        localStorage.setItem('game_state', JSON.stringify({ cash: newCash, holdings: updatedHoldings }));
-
-        const entry: TradeEntry = {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          date: new Date().toISOString(),
-          type, ticker,
-          name: marketData[ticker]?.name || ticker,
-          shares: qty, price, total: cost,
-        };
-        setTradeLog(prev => {
-          const updated = [entry, ...prev].slice(0, 200);
-          localStorage.setItem('trade_log', JSON.stringify(updated));
-          return updated;
-        });
-        recordSnapshot(newTotal, true);
+        setCash(data.cash);
+        setHoldings(normalizedHoldings);
+        setShorts(normalizedShorts);
+        try { localStorage.setItem('game_state', JSON.stringify({ cash: data.cash, holdings: normalizedHoldings })); } catch {}
+        setTradeLog(addEntry('trade_log'));
+        recordSnapshot(data.total_value, true);
       }
 
-      return { success: true };
+      return { success: true, price: entry.price };
     } catch (e) {
       console.error('Trade error:', e);
       return { error: 'Failed to process trade. Check connection.' };
@@ -937,20 +1000,24 @@ export default function Simulator() {
     if (res?.error) {
       setModalError(res.error);
     } else {
+      const verb = { BUY: 'buy', SELL: 'sell', SHORT: 'short', COVER: 'cover' }[modalType];
       const actionLabel = modalType === 'BUY' ? 'Bought' : modalType === 'SELL' ? 'Sold' : modalType === 'SHORT' ? 'Shorted' : 'Covered';
-      setModalSuccess(`${actionLabel} ${qty} share${qty !== 1 ? 's' : ''} of ${modalTicker}!`);
+      if (res.pending) setModalSuccess(`Order placed: ${verb} ${qty} share${qty !== 1 ? 's' : ''} of ${modalTicker} at the next opening price.`);
+      else setModalSuccess(`${actionLabel} ${qty} share${qty !== 1 ? 's' : ''} of ${modalTicker}${res.price ? ` at ${formatMoney(res.price)}` : ''}!`);
       setModalQty('');
-      setTimeout(() => setIsModalOpen(false), 1500);
+      setTimeout(() => setIsModalOpen(false), res.pending ? 3000 : 1500);
     }
   };
 
   const resetPortfolio = async () => {
     if (!user) return;
-    const { error } = await supabase
-      .from('game_state')
-      .update({ cash: 100000.0, holdings: {} })
-      .eq('uid', user.id);
-    if (!error) {
+    const { error } = await supabase.rpc('reset_portfolio');
+    if (error) {
+      console.error('reset error:', error);
+      alert('Could not reset: ' + error.message);
+    } else {
+      localChanges.current++;
+      loadOrders();
       setCash(100000.0);
       setHoldings({});
       setShorts({});
@@ -958,89 +1025,10 @@ export default function Simulator() {
     }
   };
 
-  const resetCompetitionPortfolio = async () => {
-    if (!user || !competition) return;
-    const { error } = await supabase
-      .from('competition_portfolios')
-      .update({
-        cash: competition.starting_cash,
-        holdings: {},
-        total_value: competition.starting_cash,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('uid', user.id)
-      .eq('competition_id', competition.id);
-    if (!error) {
-      setCompCash(competition.starting_cash);
-      setCompHoldings({});
-      setCompShorts({});
-      setCompTradeLog([]);
-      setCompSnapshots([]);
-      try {
-        localStorage.removeItem(`comp_trade_log_${competition.id}`);
-        localStorage.removeItem(`comp_snapshots_${competition.id}`);
-      } catch {}
-    }
-  };
-
-  const enrollInCompetition = async () => {
-    if (!user || !competition) return;
-    if (getCompStatus(competition) === 'ended') { alert('This competition has ended.'); return; }
-
-    // Private competitions require the correct join code before enrolling.
-    if (competition.join_code) {
-      const entered = prompt('Enter the join code for this competition:');
-      if (entered === null) return; // user cancelled
-      if (entered.trim() !== competition.join_code) { alert('Incorrect join code.'); return; }
-    }
-
-    setEnrolling(true);
-    try {
-      // upsert (not insert) so a leftover row from a prior attempt doesn't
-      // cause a duplicate-key error that silently blocks joining.
-      const { error } = await supabase
-        .from('competition_portfolios')
-        .upsert({
-          uid: user.id,
-          competition_id: competition.id,
-          cash: competition.starting_cash,
-          holdings: {},
-          total_value: competition.starting_cash,
-        }, { onConflict: 'uid,competition_id', ignoreDuplicates: true });
-      if (error) { console.error('enroll error:', error); alert('Could not join: ' + error.message); return; }
-      setCompEnrolled(true);
-      setCompCash(competition.starting_cash);
-      setCompHoldings({});
-      setCompShorts({});
-    } finally {
-      setEnrolling(false);
-    }
-  };
-
-  const leaveCompetition = async () => {
-    if (!user || !competition) return;
-    if (!confirm('Leave this competition? Your competition portfolio and trade history will be permanently deleted.')) return;
-    setEnrolling(true);
-    try {
-      const { error } = await supabase
-        .from('competition_portfolios')
-        .delete()
-        .eq('uid', user.id)
-        .eq('competition_id', competition.id);
-      if (error) { console.error('leave competition error:', error); alert('Could not leave the competition. Please try again.'); return; }
-      setCompEnrolled(false);
-      setCompCash(competition.starting_cash);
-      setCompHoldings({});
-      setCompShorts({});
-      setCompTradeLog([]);
-      setCompSnapshots([]);
-      try {
-        localStorage.removeItem(`comp_trade_log_${competition.id}`);
-        localStorage.removeItem(`comp_snapshots_${competition.id}`);
-      } catch {}
-    } finally {
-      setEnrolling(false);
-    }
+  const cancelOrder = async (id: number) => {
+    const { error } = await supabase.rpc('cancel_order', { p_order_id: id });
+    if (error) alert(error.message);
+    loadOrders();
   };
 
   const loadLeaderboard = async () => {
@@ -1052,9 +1040,9 @@ export default function Simulator() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const fallback: any = { data: null };
       const [mainResult, compResult] = await Promise.all([
-        withTimeout<any>(supabase.rpc('get_main_leaderboard'), TIMEOUT, fallback),
+        withTimeout<any>(supabase.rpc('get_practice_leaderboard'), TIMEOUT, fallback),
         competition
-          ? withTimeout<any>(supabase.rpc('get_competition_leaderboard', { comp_id: competition.id }), TIMEOUT, fallback)
+          ? withTimeout<any>(supabase.rpc('get_team_leaderboard', { p_competition_id: competition.id }), TIMEOUT, fallback)
           : Promise.resolve({ data: [] }),
       ]);
 
@@ -1067,11 +1055,11 @@ export default function Simulator() {
       } else {
         if (gotMain) {
           setMainLb(mainResult.data as LeaderboardEntry[]);
-          try { localStorage.setItem('lb_main', JSON.stringify(mainResult.data)); } catch {}
+          try { localStorage.setItem('lb_practice', JSON.stringify(mainResult.data)); } catch {}
         }
         if (gotComp) {
           setCompLb(compResult.data as LeaderboardEntry[]);
-          try { localStorage.setItem('lb_comp', JSON.stringify(compResult.data)); } catch {}
+          try { localStorage.setItem('lb_teams', JSON.stringify(compResult.data)); } catch {}
         }
         setLbLoaded(true);
       }
@@ -1097,6 +1085,21 @@ export default function Simulator() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameMode]);
 
+  // Keep the leaderboard current while it is open.
+  useEffect(() => {
+    if (gameMode !== 'leaderboard') return;
+    const t = setInterval(async () => {
+      if (document.hidden) return;
+      const [main, comp] = await Promise.all([
+        supabase.rpc('get_practice_leaderboard'),
+        competitionId ? supabase.rpc('get_team_leaderboard', { p_competition_id: competitionId }) : Promise.resolve({ data: null }),
+      ]);
+      if (main.data) setMainLb(main.data as LeaderboardEntry[]);
+      if (comp.data) setCompLb(comp.data as LeaderboardEntry[]);
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [gameMode, competitionId]);
+
   // Eager background load: fire main leaderboard immediately when user is ready —
   // it doesn't need competition data. Competition leaderboard fires once comp settles.
   useEffect(() => {
@@ -1113,12 +1116,12 @@ export default function Simulator() {
     const TIMEOUT = 20000;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     withTimeout<any>(
-      supabase.rpc('get_competition_leaderboard', { comp_id: competition.id }),
+      supabase.rpc('get_team_leaderboard', { p_competition_id: competition.id }),
       TIMEOUT, { data: null }
     ).then(result => {
       if (Array.isArray(result.data)) {
         setCompLb(result.data as LeaderboardEntry[]);
-        try { localStorage.setItem('lb_comp', JSON.stringify(result.data)); } catch {}
+        try { localStorage.setItem('lb_teams', JSON.stringify(result.data)); } catch {}
       }
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1137,6 +1140,18 @@ export default function Simulator() {
     const tl = isComp ? compTradeLog : tradeLog;
     const chartRef = isComp ? compPortfolioChartRef : portfolioChartRef;
     const snaps = isComp ? compSnapshots : snapshots;
+    // Matches the server's rule: longs + shorts can't exceed the portfolio's value.
+    const sh = isComp ? compShorts : shorts;
+    const power = Math.max(0, c - 2 * Object.keys(sh).reduce((sum, k) => sum + sh[k].shares * (marketData[k]?.price ?? sh[k].avgShortPrice), 0));
+    const myOrders = orders.filter(o => (isComp ? o.team_id === team?.id : !o.team_id));
+    const waiting = myOrders.filter(o => o.status === 'pending');
+    // Show what happened to orders that did not go through, for two days.
+    const failed = myOrders.filter(o => (o.status === 'rejected' || (o.status === 'cancelled' && !o.reason?.startsWith('Cancelled by')))
+      && Date.parse(o.created_at) > pageOpenedAt - 2 * 86400_000);
+    const marketNote = market?.state === 'closed' || market?.state === 'opening'
+      ? `The market is closed. Orders placed now fill at the next opening price${market.session_open && Date.parse(market.session_open) > pageOpenedAt
+          ? ` (${new Date(market.session_open).toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} your time)` : ''}.`
+      : market?.state === 'stale' ? 'Prices are delayed right now, so trading is paused.' : '';
 
     return (
       <div className="flex flex-col gap-5">
@@ -1152,6 +1167,26 @@ export default function Simulator() {
             >
               Log In / Sign Up
             </Link>
+          </div>
+        )}
+
+        {user && marketNote && (
+          <div className="text-xs font-semibold px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 text-amber-700 dark:text-amber-400">
+            {marketNote}
+          </div>
+        )}
+
+        {user && waiting.length + failed.length > 0 && (
+          <div className="bg-white dark:bg-[#242924] border border-primary/8 dark:border-mint/10 rounded-[20px] shadow-sm px-6 md:px-8 py-5">
+            <h3 className="font-serif text-lg font-bold text-primary dark:text-[#e8f0e0] mb-2">Orders</h3>
+            {[...waiting, ...failed].map(o => (
+              <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-primary dark:text-[#e8f0e0] border-t border-primary/4 dark:border-mint/5">
+                <span><b>{o.type}</b> {o.shares} {o.symbol}</span>
+                {o.status === 'pending'
+                  ? <button onClick={() => cancelOrder(o.id)} className="text-xs font-semibold text-rose-600 cursor-pointer">Cancel</button>
+                  : <span className="text-xs text-rose-600">{o.status === 'rejected' ? 'Not filled' : 'Cancelled'}: {o.reason}</span>}
+              </div>
+            ))}
           </div>
         )}
 
@@ -1172,6 +1207,7 @@ export default function Simulator() {
           <div className="bg-white dark:bg-[#242924] border border-primary/8 dark:border-mint/10 rounded-[20px] p-6 shadow-sm">
             <span className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#9ca3af] dark:text-[#6b7d65] block mb-2">Cash</span>
             <div className="font-serif text-2xl font-black text-primary dark:text-[#e8f0e0]">{formatMoney(c)}</div>
+            {power < c && <div className="text-xs text-[#9ca3af] dark:text-[#6b7d65] mt-1">{formatMoney(power)} buying power</div>}
           </div>
           <div className="bg-white dark:bg-[#242924] border border-primary/8 dark:border-mint/10 rounded-[20px] p-6 shadow-sm">
             <span className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#9ca3af] dark:text-[#6b7d65] block mb-2">Positions</span>
@@ -1235,25 +1271,14 @@ export default function Simulator() {
                   + Add position
                 </button>
               )}
-              {user && (
+              {user && !isComp && (
                 <button
                   onClick={() => {
-                    if (confirm(`Reset your ${isComp ? 'competition' : ''} portfolio? This cannot be undone.`)) {
-                      isComp ? resetCompetitionPortfolio() : resetPortfolio();
-                    }
+                    if (confirm('Reset your portfolio? This cannot be undone.')) resetPortfolio();
                   }}
                   className="text-xs font-semibold text-[#9ca3af] dark:text-[#6b7d65] hover:text-rose-500 dark:hover:text-rose-400 transition-colors cursor-pointer"
                 >
                   Reset
-                </button>
-              )}
-              {user && isComp && compEnrolled && (
-                <button
-                  onClick={leaveCompetition}
-                  disabled={enrolling}
-                  className="text-xs font-semibold text-[#9ca3af] dark:text-[#6b7d65] hover:text-rose-500 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  Leave
                 </button>
               )}
             </div>
@@ -1266,7 +1291,7 @@ export default function Simulator() {
               </div>
               <p className="font-semibold text-sm text-primary dark:text-[#e8f0e0] mb-1">No positions yet</p>
               <p className="text-xs text-[#9ca3af] dark:text-[#6b7d65] mb-5 max-w-[260px]">
-                You have {formatMoney(c)} in buying power ready to invest.
+                You have {formatMoney(power)} in buying power ready to invest.
               </p>
               <button
                 onClick={() => setActiveTab('stocks')}
@@ -1434,7 +1459,7 @@ export default function Simulator() {
                         </thead>
                         <tbody>
                           {tl.map(entry => (
-                            <tr key={entry.id} className="border-b border-primary/4 dark:border-mint/5 last:border-0 hover:bg-primary/2 dark:hover:bg-mint/3 transition-colors">
+                            <tr key={entry.id} className={`${entry.cancelled ? 'line-through opacity-60 ' : ''}border-b border-primary/4 dark:border-mint/5 last:border-0 hover:bg-primary/2 dark:hover:bg-mint/3 transition-colors`}>
                               <td className="px-6 md:px-8 py-3 font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] whitespace-nowrap">
                                 {new Date(entry.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                                 {' '}
@@ -1445,10 +1470,14 @@ export default function Simulator() {
                                   entry.type === 'BUY' ? 'bg-emerald-500/10 text-emerald-600' :
                                   entry.type === 'SELL' ? 'bg-rose-500/10 text-rose-600' :
                                   entry.type === 'SHORT' ? 'bg-orange-100 text-orange-700' :
+                                  entry.type === 'DIVIDEND' ? 'bg-sky-100 text-sky-700' :
                                   'bg-violet-100 text-violet-700'
                                 }`}>
                                   {entry.type}
                                 </span>
+                                {[entry.note, entry.cancelled ? 'Cancelled by Brightside'
+                                  : entry.firstPrice != null && entry.firstPrice !== entry.price && `${entry.corrected ? 'Corrected by Brightside' : 'Price checked'}: was ${formatMoney(entry.firstPrice)}`]
+                                  .filter(Boolean).map(text => <div key={String(text)} className="text-[10px] text-[#9ca3af] mt-1 max-w-[220px]">{text}</div>)}
                               </td>
                               <td className="px-4 py-3">
                                 <div className="font-bold text-sm text-primary dark:text-[#e8f0e0]">{entry.ticker}</div>
@@ -1826,7 +1855,7 @@ export default function Simulator() {
             <h1 className="font-serif text-3xl font-black text-primary dark:text-[#e8f0e0]">Market Simulator</h1>
           </div>
           <div className="flex gap-1 bg-white dark:bg-[#242924] border border-primary/8 dark:border-mint/10 rounded-full p-1 shadow-sm self-start sm:self-auto">
-            {(['main', 'competition', 'leaderboard'] as const).map(mode => (
+            {([...(['main', 'competition', 'leaderboard'] as const), ...(isAdmin ? ['admin' as const] : [])]).map(mode => (
               <button
                 key={mode}
                 onClick={() => setGameMode(mode)}
@@ -1836,13 +1865,13 @@ export default function Simulator() {
                     : 'text-[#9ca3af] dark:text-[#6b7d65] hover:text-primary dark:hover:text-mint'
                 }`}
               >
-                {mode === 'main' ? 'Main Game' : mode === 'competition' ? 'Competition' : 'Leaderboard'}
+                {mode === 'main' ? 'Main Game' : mode === 'competition' ? 'Competition' : mode === 'admin' ? 'Admin' : 'Leaderboard'}
               </button>
             ))}
           </div>
         </div>
 
-        {gameMode !== 'leaderboard' && (
+        {(gameMode === 'main' || gameMode === 'competition') && (
           <div className="flex gap-1 bg-white dark:bg-[#242924] border border-primary/8 dark:border-mint/10 rounded-full p-1 shadow-sm self-start mb-6 w-fit">
             {(['portfolio', 'stocks'] as const).map(tab => (
               <button
@@ -1922,12 +1951,12 @@ export default function Simulator() {
                 <div className="bg-white dark:bg-[#242924] border border-primary/8 dark:border-mint/10 rounded-[20px] p-12 shadow-sm text-center">
                   <p className="text-sm text-[#9ca3af] dark:text-[#6b7d65]">No active competition found.</p>
                 </div>
-              ) : !compEnrolled ? (
+              ) : !team ? (
                 <div className="bg-white dark:bg-[#242924] border border-primary/8 dark:border-mint/10 rounded-[24px] p-8 md:p-12 shadow-sm">
                   <div className="flex flex-col md:flex-row gap-8 items-start">
                     <div className="flex-1">
                       <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-primary-light dark:text-mint block mb-2">
-                        {getCompStatus(competition) === 'enrolling' ? 'Enrollment Open' : getCompStatus(competition) === 'active' ? 'Competition Active' : 'Competition Ended'}
+                        {getCompStatus(competition) === 'enrolling' ? 'Starting Soon' : getCompStatus(competition) === 'active' ? 'Competition Active' : 'Competition Ended'}
                       </span>
                       <h2 className="font-serif text-2xl font-black text-primary dark:text-[#e8f0e0] mb-3">{competition.name}</h2>
 
@@ -1935,13 +1964,13 @@ export default function Simulator() {
                         <div>
                           <div className="font-mono text-[9px] uppercase tracking-wider text-[#9ca3af] dark:text-[#6b7d65] mb-1">Start</div>
                           <div className="font-bold text-sm text-primary dark:text-[#e8f0e0]">
-                            {new Date(competition.start_date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                            {formatDay(competition.start_date)}
                           </div>
                         </div>
                         <div>
                           <div className="font-mono text-[9px] uppercase tracking-wider text-[#9ca3af] dark:text-[#6b7d65] mb-1">End</div>
                           <div className="font-bold text-sm text-primary dark:text-[#e8f0e0]">
-                            {new Date(competition.end_date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                            {formatDay(competition.end_date)}
                           </div>
                         </div>
                         <div>
@@ -1950,27 +1979,19 @@ export default function Simulator() {
                         </div>
                       </div>
 
-                      {competition.join_code && (
-                        <div className="text-xs text-[#9ca3af] dark:text-[#6b7d65] mb-6">
-                          🔒 Private competition — a join code is required.
-                        </div>
-                      )}
+                      <p className="mb-6 text-sm"><Link href={siteHref('/competition-rules')} className="font-semibold text-primary-light dark:text-mint underline">Read the rules</Link></p>
 
                       {!user ? (
                         <Link href={SIMULATOR_AUTH_URL} className="bg-primary hover:bg-primary-light text-cream font-bold px-8 py-3.5 rounded-full text-sm inline-block transition-all shadow-md">
-                          Log In to Join
+                          Log In
                         </Link>
                       ) : getCompStatus(competition) === 'ended' ? (
                         <div className="text-sm text-[#9ca3af] dark:text-[#6b7d65] font-semibold">Competition has ended.</div>
                       ) : (
-                        <button
-                          onClick={enrollInCompetition}
-                          disabled={enrolling}
-                          className="bg-primary hover:bg-primary-light text-cream font-bold px-8 py-3.5 rounded-full text-sm inline-flex items-center gap-2 transition-all shadow-md cursor-pointer disabled:opacity-60"
-                        >
-                          {enrolling ? <FaSpinner className="animate-spin" /> : null}
-                          {enrolling ? 'Joining…' : 'Join Competition'}
-                        </button>
+                        <p className="text-sm text-[#6b7280] dark:text-[#8fa887] max-w-[460px]">
+                          You are not on a team yet. Teams are added from the sign-up form, and matched by email.
+                          You are logged in as <b>{user.email}</b>. If you signed up with a different email, log in with that one.
+                        </p>
                       )}
                     </div>
                   </div>
@@ -1981,9 +2002,18 @@ export default function Simulator() {
                     <span className="w-2 h-2 rounded-full bg-primary-light dark:bg-mint animate-pulse inline-block" />
                     Competition mode — {competition.name}
                   </div>
-                  {new Date() < new Date(competition.start_date) && (
+                  <div className="mb-4 text-sm text-primary dark:text-[#e8f0e0]">
+                    <b>{team.name}</b>
+                    <span className="text-xs text-[#9ca3af] dark:text-[#6b7d65]"> · {team.members.map(m => m.me ? 'You' : m.joined ? m.name : `${m.name} (not logged in yet)`).join(' and ')} · {team.closed_trades ? `Win rate ${Math.round(100 * team.winning_trades / team.closed_trades)}% (${team.winning_trades} of ${team.closed_trades} closed trades)` : 'No closed trades yet'}</span>
+                    <p className="mt-1 text-xs text-[#9ca3af] dark:text-[#6b7d65]">
+                      Prices and values are provisional until the check at 10 PM Central each trading day.
+                      {checkedDay && ` Last checked: trades of ${formatDay(checkedDay)}.`}{' '}
+                      <Link href={siteHref('/competition-rules')} className="underline hover:text-primary dark:hover:text-mint">Read the rules</Link>
+                    </p>
+                  </div>
+                  {getCompStatus(competition) === 'enrolling' && (
                     <div className="mb-4 text-xs font-semibold px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 text-amber-700 dark:text-amber-400">
-                      You&apos;re enrolled. Trading opens {new Date(competition.start_date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}.
+                      You&apos;re on a team. Trading opens {formatDay(competition.start_date)}.
                     </div>
                   )}
                   {getCompStatus(competition) === 'ended' && (
@@ -2006,6 +2036,12 @@ export default function Simulator() {
               transition={{ duration: 0.2 }}
             >
               {renderMarkets()}
+            </motion.div>
+          )}
+
+          {gameMode === 'admin' && isAdmin && (
+            <motion.div key="admin" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
+              <AdminPanel competition={competition} />
             </motion.div>
           )}
 
@@ -2076,32 +2112,28 @@ export default function Simulator() {
                       <thead>
                         <tr className="border-b border-primary/6 dark:border-mint/8">
                           <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-left px-6 md:px-8 py-3.5">Rank</th>
-                          <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-left px-4 py-3.5">Trader</th>
+                          <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-left px-4 py-3.5">{lbTab === 'main' ? 'Player' : 'Team'}</th>
                           <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-right px-4 py-3.5">Portfolio Value</th>
                           <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-right px-6 md:px-8 py-3.5">Return</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {(lbTab === 'main' ? mainLb : compLb).map((entry, idx) => {
-                          const isMe = user?.id === entry.uid;
-                          const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : null;
+                        {(lbTab === 'main' ? mainLb : compLb).map(entry => {
+                          const isMe = entry.is_mine;
+                          const medal = entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : entry.rank === 3 ? '🥉' : null;
                           return (
                             <tr
-                              key={entry.uid}
+                              key={`${entry.rank}-${entry.display_name}`}
                               className={`border-b border-primary/4 dark:border-mint/5 last:border-0 transition-colors ${isMe ? 'bg-primary/5 dark:bg-mint/8' : 'hover:bg-primary/2 dark:hover:bg-mint/3'}`}
                             >
                               <td className="px-6 md:px-8 py-4 font-mono text-sm font-bold text-[#9ca3af] dark:text-[#6b7d65]">
-                                {medal ? <span className="text-base">{medal}</span> : `#${idx + 1}`}
+                                {medal ? <span className="text-base">{medal}</span> : `#${entry.rank}`}
                               </td>
                               <td className="px-4 py-4">
                                 <div className="flex items-center gap-2.5">
-                                  {entry.photo_url ? (
-                                    <img src={entry.photo_url} alt="" className="w-7 h-7 rounded-full object-cover" />
-                                  ) : (
-                                    <div className="w-7 h-7 rounded-full bg-primary/15 dark:bg-mint/20 flex items-center justify-center text-[10px] font-bold text-primary dark:text-mint">
-                                      {entry.display_name.charAt(0).toUpperCase()}
-                                    </div>
-                                  )}
+                                  <div className="w-7 h-7 rounded-full bg-primary/15 dark:bg-mint/20 flex items-center justify-center text-[10px] font-bold text-primary dark:text-mint">
+                                    {entry.display_name.charAt(0).toUpperCase()}
+                                  </div>
                                   <div>
                                     <div className="font-bold text-sm text-primary dark:text-[#e8f0e0]">
                                       {entry.display_name}

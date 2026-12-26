@@ -1,0 +1,20 @@
+[Unit]
+Description=Brightside logins (Supabase Auth)
+After=postgresql.service network-online.target
+Wants=postgresql.service network-online.target
+OnFailure=brightside-alert@%n.service
+
+[Service]
+User=brightside-api
+WorkingDirectory=/opt/brightside/auth
+EnvironmentFile=/etc/brightside/auth.env
+ExecStart=/opt/brightside/auth/auth serve
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -56,6 +56,7 @@ include/
 /lib64/
 share/
 scripts/venv/
+updater_data/
 
 # ── Pack artifacts ───────────────────────────────────────────────
 *.tgz

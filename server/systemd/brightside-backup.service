@@ -1,0 +1,9 @@
+[Unit]
+Description=Brightside nightly backup
+After=postgresql.service network-online.target
+OnFailure=brightside-alert@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/brightside/backup.env
+ExecStart=/srv/brightside/current/server/backup.sh

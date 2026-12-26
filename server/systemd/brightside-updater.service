@@ -1,0 +1,23 @@
+[Unit]
+Description=Brightside stock price updater
+After=network-online.target caddy.service brightside-rest.service brightside-auth.service
+Wants=network-online.target
+OnFailure=brightside-alert@%n.service
+
+[Service]
+User=brightside-jobs
+EnvironmentFile=/etc/brightside/updater.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/var/lib/brightside UPDATER_DATA_DIR=/var/lib/brightside/updater
+StateDirectory=brightside
+WorkingDirectory=/var/lib/brightside
+ExecStart=/srv/brightside/venv/bin/python /srv/brightside/current/scripts/price_updater.py
+Restart=always
+RestartSec=30
+MemoryMax=1500M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

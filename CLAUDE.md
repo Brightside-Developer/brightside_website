@@ -10,11 +10,12 @@ npm run build     # Production build
 npm run start     # Run production build locally
 npm run lint      # ESLint
 
-# Stock price updater (runs continuously, requires scripts/.env with SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY)
-cd scripts && ./run_updater.sh
+# Stock price updater (runs continuously, needs API_URL + API_SECRET_KEY in the environment)
+pip install -r scripts/requirements-updater.txt && python scripts/price_updater.py
 ```
 
-There are no tests. There is no single-test runner.
+The site has no tests. The updater and database functions do (nothing touches the live project):
+`python scripts/test_price_updater.py`, `python scripts/test_signup_mailer.py`, and `supabase/tests/*.sql` on a throwaway local Postgres database.
 
 ## Architecture
 
@@ -24,7 +25,7 @@ There are no tests. There is no single-test runner.
 
 All pages live under `src/app/` using the App Router. Every page is a `'use client'` component. Global layout (`src/app/layout.tsx`) wraps everything in `<AuthProvider>` → `<Navbar>` → `<main>` → `<Footer>`.
 
-Pages: `/` (home), `/about`, `/credibility`, `/courses`, `/chapters`, `/medical`, `/partnerships`, `/simulator`, `/auth`, `/account`, `/settings`.
+Pages: `/` (home), `/about`, `/credibility`, `/courses`, `/chapters`, `/medical`, `/partnerships`, `/simulator`, `/competition-rules`, `/auth`, `/set-password`, `/account`, `/settings`.
 
 ### Auth
 
@@ -34,20 +35,41 @@ Pages: `/` (home), `/about`, `/credibility`, `/courses`, `/chapters`, `/medical`
 
 ### Supabase tables
 
-- `stocks` — live market data, updated by the Python script. Realtime-enabled.
+- `stocks` — market data, updated by the Python script. Browsers read it through `/api/stocks` and `/api/prices`, not directly.
 - `stock_history` — per-symbol JSONB array of `{ date, price }` objects, capped at 5 years.
-- `game_state` — per-user portfolio simulator state (`cash`, `holdings` JSONB). Realtime-enabled.
+- `game_state` — per-user portfolio simulator state (`cash`, `holdings` JSONB).
+- `competition_teams`, `team_members` — teams of 1-2 with one shared portfolio per competition. Not readable from the browser; use `my_team()` and `get_team_leaderboard()`.
+- `portfolio_log` — every trade, split, dividend, merger and reset, for a player (`uid`) or a team (`team_id`). Written only by the functions below. A team's cash and holdings can always be rebuilt from it (`_replay`), which is how corrected prices work, so never change a team's portfolio without logging it through `_record`.
+- `company_events`, `mergers`, `trade_corrections` — Yahoo's dividend, delisting and ticker change notices; mergers entered by an admin; every admin correction. Not readable from the browser.
+- `signups`, `member_links` — forms from the Google sign-up form, and each member's "Set your password" email and link. Not readable from the browser. They hold minors' details, so never log or expose them, and never keep anything about someone under 13.
+- `pending_orders` — orders placed while the market is closed. The updater fills them at the opening price.
+- `price_feed_status` — one row: price freshness and trading hours. `stock_splits` — splits applied, plus reverse splits still paused (`applied_at` is NULL).
+- `competition_portfolios` — pre-team competitions only. No longer written.
 - `profiles` — user profile data linked to `auth.users` by UUID.
 - `course_progress` — per-user curriculum progress (`completed` JSONB of lesson slugs per program, `last_program`, `last_lesson`). Created by `supabase/migrations/20261207_course_progress.sql`.
 
 RLS is enabled on all tables. `stocks` and `stock_history` are public read. `game_state` and `profiles` are user-scoped. The Python updater uses the `SUPABASE_SERVICE_ROLE_KEY` (bypasses RLS).
 
+**Portfolio writes go through database functions only** (`supabase/migrations/20261224_02_trading_and_teams.sql`; the rules are listed at its top): `place_trade`, `cancel_order`, `reset_portfolio`, and the `admin_*` functions. Dividends, mergers, delistings, the nightly price check and trade corrections are in `20261225_01_company_events_and_checks.sql`. Competitions have no resets and minimums of $2 and $30 million (`competitions.min_price`, `min_market_cap`); the main game has neither rule. Never write portfolios from the browser, and do not re-add write policies or grants on them. Leaderboards must never return real names. `scripts/schema_master.sql` predates this, so run the `20261224_*` and `20261225_*` migrations after it, in order; `20261224_03_` only after the app is deployed.
+
+### Team sign-ups
+
+Google Form (`server/google-form/Code.gs`) → `/api/signups` (signed with `SIGNUP_FORM_SECRET`) → `receive_signup()`, which adds the team or holds it for an admin (`AdminSignups.tsx`). `scripts/signup_mailer.py` then creates each account through the login service and emails a link to `/set-password#<token>`. Links work once, for 7 days; only their SHA-256 hash is stored, and only setting the password uses one up. The rules are in `supabase/migrations/20261225_02_signups.sql`.
+
+`src/lib/server/adminApi.ts` uses `API_SECRET_KEY`, which skips every access rule. Import it only in route handlers.
+
+"Forgot password?" on `/auth` also ends at `/set-password`, as `#reset-<token hash>`. Its email is `public/email/recovery.html`, which the login service on our own server loads. The Supabase project does not use that template, so there the link only signs people in.
+
+### Hosting
+
+The live site is still on Vercel and Supabase. `server/` holds everything for the move to one Azure server; read `server/README.md` first. The browser API address (`NEXT_PUBLIC_SUPABASE_URL`) is also what the Content-Security-Policy allows, and both are fixed at build time.
+
 ### Simulator page
 
 `src/app/simulator/page.tsx` is the most complex page. It:
-1. Loads market data from `stocks` in paginated 500-row batches, caching a lite version in `localStorage`.
-2. Subscribes to Supabase Realtime for live stock updates via a channel named `'public:stocks'`.
-3. Subscribes to `game_state` changes for the authenticated user via `'game_state_updates'`.
+1. Loads the full stock list once from `/api/stocks`, caching it in `localStorage`.
+2. Refreshes prices every minute from `/api/prices?since=<as_of>`, which answers with only the time when nothing is new. Both routes (`src/lib/marketFeed.ts`) are shared by all visitors through the cache in front of the site, so they must never return per-user data. Do not go back to Realtime for prices.
+3. Checks the player's portfolio, team and orders once a minute while the page is visible. It uses no Realtime channels, because Supabase limits how many can be open at once.
 
 **Critical pattern for Supabase Realtime in `useEffect`:** Always declare the channel variable in the outer `useEffect` scope (not inside the async loader), then assign it during the async work. Return the cleanup `() => supabase.removeChannel(channel)` from `useEffect` directly — not from the async function — otherwise React never registers the cleanup and Supabase throws on remount.
 
@@ -87,11 +109,15 @@ The navbar uses Framer Motion. **Do not use Tailwind's `left-1/2 -translate-x-1/
 
 ### Stock price updater (Python)
 
-`scripts/update_prices.py` runs a continuous loop using `yfinance` + `yahoo_fin`. It polls all NYSE/NASDAQ tickers in batches of 50, upserts into Supabase `stocks`, and once per day after market close (3 PM CST) appends closing prices to `stock_history`. Requires `scripts/.env` with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Use `scripts/run_updater.sh` to launch with the managed virtualenv.
+`scripts/price_updater.py` prices every Nasdaq company stock and S&P 500 stock (`scripts/sp500.txt`, updated by hand) from Yahoo's bulk quote endpoint every 5 minutes in market hours. After each pass it fills waiting orders, applies stock splits, dividends and mergers, recalculates portfolio values and closes shorts past the limit; after the close it saves `stock_history`. At 10 PM Central it reprices the day's team trades with Yahoo's one-minute prices. Trading stops if it stops for 15 minutes. `scripts/update_prices.py` is the retired version.
 
 ### Simulator subdomain
 
 The simulator is served at `simulator.brightsidefinance.org` from this same app. `src/proxy.ts` (Next 16's renamed middleware) rewrites that host's `/` to `/simulator`, redirects its other paths to `www`, and redirects `www…/simulator` to the subdomain. Localhost and Vercel preview hosts are untouched. Link to the simulator with `SIMULATOR_URL` from `src/lib/site.ts` (it is `/simulator` in dev). On `*.brightsidefinance.org` the Supabase session is kept in chunked cookies scoped to the root domain (`src/lib/supabase.ts`), so login carries across subdomains. Sign-in from the simulator uses `/auth?next=simulator`.
+
+### Competition rules
+
+`/competition-rules` must say the same as the official rules document. If a rule changes, change the page, the database functions and the document together.
 
 ### Editorial layout
 

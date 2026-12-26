@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === 'development';
 
+// The browser may talk to our API (logins and data) and nowhere else. This is read at build time.
+const apiOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : '';
+
 const securityHeaders = [
   { key: 'X-Content-Type-Options',    value: 'nosniff' },
   { key: 'X-Frame-Options',           value: 'SAMEORIGIN' },
@@ -22,10 +25,9 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       // Google Fonts webfont files
       "font-src 'self' https://fonts.gstatic.com",
-      // Supabase storage + Google OAuth avatars
-      "img-src 'self' data: blob: https://*.supabase.co https://*.googleusercontent.com",
-      // Supabase REST + Realtime WebSocket
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+      // Google account photos
+      "img-src 'self' data: blob: https://*.googleusercontent.com",
+      `connect-src 'self' ${apiOrigin}`,
       // No iframes allowed (clickjacking protection)
       "frame-ancestors 'none'",
       "base-uri 'self'",

@@ -14,6 +14,7 @@ export default function AuthPage() {
   const { user, authLoading } = useContext(AuthContext);
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [errorMsg, setErrorMsg] = useState('');
+  const [notice, setNotice] = useState('');
   const [submitInFlight, setSubmitInFlight] = useState(false);
 
   const [email, setEmail] = useState('');
@@ -29,6 +30,8 @@ export default function AuthPage() {
   const friendlyError = (err: unknown): string => {
     const msg = (err as { message?: string })?.message || '';
     if (msg.includes('Invalid login credentials')) return 'Incorrect email or password.';
+    if (msg.includes('Email not confirmed')) return 'Open the confirmation email we sent you first, then sign in.';
+    if (/rate limit|you can only request this/i.test(msg)) return 'We just sent an email. Wait a minute before asking for another.';
     if (msg.includes('User already registered')) return 'An account with this email already exists.';
     if (msg.includes('Password should be at least 6 characters')) return 'Password must be at least 6 characters.';
     return msg || 'Something went wrong. Please try again.';
@@ -45,6 +48,7 @@ export default function AuthPage() {
       if (fullName.length > 60 || !/^[a-zA-Z\s\-']+$/.test(fullName)) { showError('Please enter a valid name.'); return; }
     }
     setSubmitInFlight(true);
+    setNotice('');
     try {
       if (mode === 'login') {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -56,7 +60,11 @@ export default function AuthPage() {
           options: { data: { full_name: fullName, dob } },
         });
         if (error) throw error;
-        if (data?.user) {
+        if (!data.session) {
+          // Our own server asks people to confirm their email first. It does not say if the email already has an account.
+          setMode('login');
+          setNotice(`We sent a confirmation link to ${email}. Open it, then sign in. If no email comes, you may already have an account.`);
+        } else if (data.user) {
           // The sync_auth_to_profile trigger already created the profiles row on
           // auth.users insert, so a plain insert would hit a duplicate-key conflict
           // and silently drop dob/email. Upsert merges into the existing row.
@@ -66,6 +74,24 @@ export default function AuthPage() {
           if (profileErr) console.warn('Profile upsert error:', profileErr);
         }
       }
+    } catch (e) {
+      showError(friendlyError(e));
+    } finally {
+      setSubmitInFlight(false);
+    }
+  };
+
+  const handleForgot = async () => {
+    if (submitInFlight) return;
+    if (!/^\S+@\S+\.\S+$/.test(email)) { showError('Type your email above first, then choose "Forgot password?" again.'); return; }
+    setSubmitInFlight(true);
+    setNotice('');
+    try {
+      // The email's link opens /set-password (public/email/recovery.html).
+      const { error } = await supabase.auth.resetPasswordForEmail(email);
+      if (error) throw error;
+      setErrorMsg('');
+      setNotice(`If ${email} has an account, we sent it a link to choose a new password. The link works for 1 hour.`);
     } catch (e) {
       showError(friendlyError(e));
     } finally {
@@ -205,7 +231,16 @@ export default function AuthPage() {
           <div className="mb-5">
             <label className={labelClass} htmlFor="password">Password</label>
             <input id="password" type="password" placeholder="••••••••" className={inputClass} value={password} onChange={e => setPassword(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSubmit()} />
+            {mode === 'login' && (
+              <button type="button" onClick={handleForgot} disabled={submitInFlight} className="mt-2 text-xs font-semibold text-primary-light dark:text-mint hover:underline disabled:opacity-50 cursor-pointer">
+                Forgot password?
+              </button>
+            )}
           </div>
+
+          {notice && (
+            <p role="status" className="p-3 mb-4 text-xs text-primary dark:text-mint bg-mint/15 border border-mint/40 rounded-xl">{notice}</p>
+          )}
 
           {errorMsg && (
             <div className="p-3 mb-4 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-100 dark:border-red-900/30 rounded-xl">

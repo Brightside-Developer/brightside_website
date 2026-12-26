@@ -15,7 +15,6 @@ interface Competition {
   end_date: string;
   status: string;
   visibility: string;
-  join_code: string | null;
   created_at: string;
 }
 
@@ -35,7 +34,6 @@ const EMPTY_FORM = {
   end_date: '',
   starting_cash: 100000,
   visibility: 'public',
-  join_code: '',
   status: 'upcoming',
 };
 
@@ -78,7 +76,7 @@ export default function AdminPage() {
     setCompLoading(true);
     const { data } = await supabase
       .from('competitions')
-      .select('*')
+      .select('id, name, start_date, end_date, starting_cash, status, visibility, created_at')
       .order('created_at', { ascending: false });
     if (data) setCompetitions(data as Competition[]);
     setCompLoading(false);
@@ -87,7 +85,7 @@ export default function AdminPage() {
   const loadUsers = useCallback(async () => {
     setUsersLoading(true);
     const [{ data: lb }, { data: banned }] = await Promise.all([
-      supabase.rpc('get_main_leaderboard'),
+      supabase.rpc('admin_list_players'),
       supabase.from('banned_users').select('user_id'),
     ]);
     const bannedSet = new Set((banned ?? []).map((b: { user_id: string }) => b.user_id));
@@ -116,7 +114,6 @@ export default function AdminPage() {
       end_date:      comp.end_date,
       starting_cash: comp.starting_cash,
       visibility:    comp.visibility,
-      join_code:     comp.join_code ?? '',
       status:        comp.status,
     });
     setEditingId(comp.id);
@@ -141,7 +138,6 @@ export default function AdminPage() {
       start_date:    form.start_date,
       end_date:      form.end_date,
       visibility:    form.visibility,
-      join_code:     form.join_code.trim() || null,
       status:        form.status,
     };
     const { error } = editingId
@@ -171,11 +167,9 @@ export default function AdminPage() {
   const resetPortfolio = async (uid: string, name: string) => {
     if (!confirm(`Reset ${name}'s portfolio to $100,000? This cannot be undone.`)) return;
     setInflight(uid + ':reset');
-    await supabase
-      .from('game_state')
-      .update({ cash: 100000, holdings: {}, total_value: 100000 })
-      .eq('uid', uid);
-    setUsers(prev => prev.map(u => u.uid === uid ? { ...u, total_value: 100000, return_pct: 0 } : u));
+    const { error } = await supabase.rpc('admin_reset_portfolio', { p_uid: uid });
+    if (error) alert('Could not reset: ' + error.message);
+    else setUsers(prev => prev.map(u => u.uid === uid ? { ...u, total_value: 100000, return_pct: 0 } : u));
     setInflight(null);
   };
 
@@ -352,16 +346,6 @@ export default function AdminPage() {
                       </select>
                     </div>
 
-                    <div className="sm:col-span-2">
-                      <label className="font-mono text-[10px] uppercase tracking-wider text-[#9ca3af] dark:text-[#6b7d65] block mb-1.5">Join Code <span className="normal-case opacity-60">(optional — leave blank for open enrollment)</span></label>
-                      <input
-                        type="text"
-                        value={form.join_code}
-                        onChange={e => setForm(f => ({ ...f, join_code: e.target.value }))}
-                        placeholder="e.g. SUMMER26"
-                        className="w-full py-2.5 px-4 rounded-xl border border-primary/12 dark:border-mint/12 focus:border-primary/40 dark:focus:border-mint/40 focus:outline-none bg-warm-white dark:bg-[#1a1f1a] text-primary dark:text-[#e8f0e0] text-sm transition-all"
-                      />
-                    </div>
                   </div>
 
                   {formError && (
@@ -444,7 +428,6 @@ export default function AdminPage() {
                         <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-left px-4 py-3.5 hidden sm:table-cell">Dates</th>
                         <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-left px-4 py-3.5 hidden md:table-cell">Cash</th>
                         <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-left px-4 py-3.5">Status</th>
-                        <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-left px-4 py-3.5 hidden lg:table-cell">Join Code</th>
                         <th className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65] uppercase tracking-wider text-right px-6 md:px-8 py-3.5">Actions</th>
                       </tr>
                     </thead>
@@ -457,10 +440,10 @@ export default function AdminPage() {
                           </td>
                           <td className="px-4 py-4 hidden sm:table-cell">
                             <div className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65]">
-                              {new Date(comp.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                              {new Date(`${comp.start_date}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                             </div>
                             <div className="font-mono text-[10px] text-[#9ca3af] dark:text-[#6b7d65]">
-                              → {new Date(comp.end_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                              → {new Date(`${comp.end_date}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                             </div>
                           </td>
                           <td className="px-4 py-4 hidden md:table-cell">
@@ -476,11 +459,6 @@ export default function AdminPage() {
                               <option value="active">Active</option>
                               <option value="ended">Ended</option>
                             </select>
-                          </td>
-                          <td className="px-4 py-4 hidden lg:table-cell">
-                            <span className="font-mono text-xs text-[#9ca3af] dark:text-[#6b7d65]">
-                              {comp.join_code ?? '—'}
-                            </span>
                           </td>
                           <td className="px-6 md:px-8 py-4">
                             <div className="flex gap-2 justify-end">

@@ -1,0 +1,7 @@
+[Unit]
+Description=Tell the alert channel that %i failed
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/brightside/alert.env
+ExecStart=/bin/sh -c '[ -z "$ALERT_WEBHOOK_URL" ] || curl -fsS -m 10 -H "Content-Type: application/json" -d "{\"text\":\"Server problem: %i stopped\",\"content\":\"Server problem: %i stopped\"}" "$ALERT_WEBHOOK_URL"'

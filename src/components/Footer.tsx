@@ -45,6 +45,7 @@ export default function Footer() {
             <li><Link href="/courses" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Money Sprouts</Link></li>
             <li><Link href="/courses" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Smart Start</Link></li>
             <li><Link href="/courses" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Financial Foundations</Link></li>
+            <li><Link href="/competition-rules" className="text-sm text-secondary/55 dark:text-[#8fa887] hover:text-secondary dark:hover:text-[#c8dfc0] transition-colors">Competition Rules</Link></li>
           </ul>
         </div>
 
