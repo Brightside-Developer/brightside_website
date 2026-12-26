@@ -46,8 +46,6 @@ put() { # file, then NAME=value ...
   mv "$file.new" "$file"
 }
 
-put "$CONF/caddy.env" "WEB_HOSTS=$WEB_HOSTS" "API_HOST=$API_HOST" "ACME_EMAIL=${ACME_EMAIL:-}"
-
 put "$CONF/rest.env" \
   "PGRST_DB_URI=postgres://authenticator:$REST_DB_PASSWORD@$DB/brightside" PGRST_DB_SCHEMAS=public PGRST_DB_ANON_ROLE=anon \
   "PGRST_JWT_SECRET=$JWT_SECRET" PGRST_SERVER_HOST=127.0.0.1 PGRST_SERVER_PORT=3001 PGRST_DB_POOL=20 PGRST_DB_MAX_ROWS=1000 PGRST_OPENAPI_MODE=disabled
@@ -75,3 +73,21 @@ put "$CONF/mailer.env" "API_URL=$API_LOCAL" "API_SECRET_KEY=$SERVICE_KEY" "SITE_
 put "$CONF/backup.env" "BACKUP_CONTAINER_URL=${BACKUP_CONTAINER_URL:-}"
 put "$CONF/alert.env" "ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}"
 echo "Settings written to $CONF"
+
+# Our own file next to any other sites here. If Caddy does not accept it, the earlier file comes back and nothing else is affected.
+SITES=${SITES:-/etc/caddy/sites}
+if [ -d "$SITES" ]; then
+  file=$SITES/brightside.caddy
+  old=$(mktemp); had=; [ ! -f "$file" ] || { had=yes; cp "$file" "$old"; }
+  undo() { if [ -n "$had" ]; then install -m 644 "$old" "$file"; else rm -f "$file"; fi; rm -f "$old"; echo "Caddy did not accept our web settings, so they were taken out again. Other sites are not affected."; exit 1; }
+  text=$(<"$(dirname "$0")/Caddyfile")
+  text=${text//__WEB_HOSTS__/"$WEB_HOSTS"}; text=${text//__API_HOST__/"$API_HOST"}
+  text=${text//__TLS__/"${ACME_EMAIL:+tls $ACME_EMAIL}"}
+  printf '%s\n' "$text" > "$file.new"; chmod 644 "$file.new"; mv "$file.new" "$file"
+  caddy validate --config /etc/caddy/Caddyfile > /dev/null 2>"$old.log" || { tail -3 "$old.log"; rm -f "$old.log"; undo; }
+  rm -f "$old.log"
+  # A reload keeps other sites online. A restart would not.
+  if systemctl is-active -q caddy; then systemctl reload caddy || undo; fi
+  rm -f "$old"
+  echo "Web addresses written to $file"
+fi

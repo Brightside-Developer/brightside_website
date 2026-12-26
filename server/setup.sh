@@ -1,7 +1,13 @@
 #!/bin/bash
-# Prepares a new Ubuntu 24.04 server. Safe to run again. Run as root, from a copy of this repository:
+# Prepares an Ubuntu 24.04 server. Safe to run again. Run as root, from a copy of this repository.
+#
+# If other sites already run here (they have files in /etc/caddy/sites), they keep running: this script does not
+# touch their files, Caddy's main file, the firewall, SSH or programs that are already installed.
+#   sudo ./server/setup.sh
+#
+# On an empty server it also sets up the firewall and SSH:
 #   sudo ADMIN_IP=<your IP address> ./server/setup.sh
-# ADMIN_IP is the only address that may connect with SSH afterwards. Check it at https://ifconfig.me first.
+# ADMIN_IP is then the only address that may connect with SSH. Check it at https://ifconfig.me first.
 # If your address changes and locks you out, use "Run command" in the Azure portal: ufw allow from <new IP> to any port 22
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -18,20 +24,48 @@ esac
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
 . /etc/os-release; [ "$ID $VERSION_ID" = "ubuntu 24.04" ] || { echo "Made for Ubuntu 24.04, this is $PRETTY_NAME"; exit 1; }
-python3 -c "import ipaddress,sys; ipaddress.ip_network(sys.argv[1])" "${ADMIN_IP:-}" 2>/dev/null || { echo "Set ADMIN_IP to your own IP address"; exit 1; }
+
+SITES=/etc/caddy/sites
+IMPORT="import $SITES/*.caddy"
+shared=
+for f in "$SITES"/*; do case $f in "$SITES/*"|*/brightside.caddy) ;; *) shared=yes ;; esac; done
+if [ -n "$shared" ]; then
+  echo "Other sites run on this server. They are left as they are."
+else
+  python3 -c "import ipaddress,sys; ipaddress.ip_network(sys.argv[1])" "${ADMIN_IP:-}" 2>/dev/null || { echo "Set ADMIN_IP to your own IP address"; exit 1; }
+fi
+
+# Everything that could clash is checked before anything is changed.
+if [ ! -d /etc/brightside ]; then
+  if command -v caddy >/dev/null && ! grep -qxF "$IMPORT" /etc/caddy/Caddyfile; then echo "Caddy is already set up here. Add this line to /etc/caddy/Caddyfile first: $IMPORT"; exit 1; fi
+  if command -v node >/dev/null && [[ $(node -v) != v24.* ]]; then echo "Another version of Node is installed: $(node -v). This site needs 24."; exit 1; fi
+  if command -v psql >/dev/null; then echo "Postgres is already installed here, so another program may be using it."; exit 1; fi
+  used=$(ss -Hltn '( sport = :3000 or sport = :3001 or sport = :5432 or sport = :8000 or sport = :9999 )')
+  [ -z "$used" ] || { echo "Another program uses an address this site needs:"; echo "$used"; exit 1; }
+fi
+
+# Other programs, with their process numbers, to prove at the end that none was stopped or restarted.
+others() { systemctl show -p Id,MainPID $(systemctl list-units --type=service --state=running --plain --no-legend | awk '{print $1}' | grep -vE '^(brightside-|postgresql|user@|packagekit|apt-)') | paste -sd' ' - | sed 's/  /\n/g' | sort; }
+before=$(others)
 
 echo "== Programs"
 export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_SUSPEND=1   # otherwise apt may restart other programs
+apt-get() { command apt-get -o DPkg::Lock::Timeout=300 "$@"; }
 apt-get update -q
-apt-get install -yq curl ca-certificates gnupg git xz-utils ufw unattended-upgrades python3-venv postgresql-common
+apt-get install -yq --no-upgrade curl ca-certificates gnupg git xz-utils ufw unattended-upgrades python3-venv postgresql-common
 /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
 install -d -m 755 /etc/apt/keyrings
 curl -fsSL https://deb.nodesource.com/gpgkey/nodesource.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
 echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" > /etc/apt/sources.list.d/nodesource.list
-curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/caddy.gpg
-echo "deb [signed-by=/etc/apt/keyrings/caddy.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy.list
+new_caddy=
+if ! command -v caddy >/dev/null; then
+  new_caddy=yes
+  curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/caddy.gpg
+  echo "deb [signed-by=/etc/apt/keyrings/caddy.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy.list
+fi
 apt-get update -q
-apt-get install -yq postgresql-17 nodejs caddy
+apt-get install -yq postgresql-17 nodejs ${new_caddy:+caddy}
 
 echo "== Logins and data API"
 fetch() { # url, checksum, folder
@@ -63,10 +97,19 @@ fi
 
 echo "== Services"
 install -m 644 systemd/*.service systemd/*.timer /etc/systemd/system/
-install -d /etc/systemd/system/caddy.service.d
-install -m 644 systemd/caddy.conf /etc/systemd/system/caddy.service.d/brightside.conf
-install -m 644 Caddyfile /etc/caddy/Caddyfile
 systemctl daemon-reload
+install -d -m 755 "$SITES"
+# configure.sh adds our own file to that folder.
+if [ -n "$new_caddy" ]; then echo "$IMPORT" > /etc/caddy/Caddyfile; systemctl restart caddy; fi
+
+if [ -n "$shared" ]; then
+  echo "== Other programs"
+  after=$(others)
+  if changed=$(comm -23 <(echo "$before") <(echo "$after")) && [ -n "$changed" ]; then echo "WARNING: these were stopped or restarted:"; echo "$changed"; exit 1; fi
+  echo "None was stopped or restarted."
+  echo "Done. The firewall and SSH were not changed. Next: fill in /etc/brightside/settings.env (see server/README.md)."
+  exit 0
+fi
 
 echo "== Firewall and updates"
 ufw --force reset > /dev/null

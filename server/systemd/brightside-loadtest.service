@@ -1,0 +1,22 @@
+[Unit]
+Description=Brightside load test with simulated players
+# No guard, no test: if the guard stops, so does this.
+BindsTo=brightside-guard.service
+After=brightside-guard.service postgresql.service brightside-rest.service brightside-web.service
+
+[Service]
+User=brightside-jobs
+RuntimeDirectory=brightside-loadtest
+RuntimeDirectoryMode=0700
+Environment=TEAMS=2500
+# High: 5,000 players online from 9 to 10, each trading about once a minute. Medium: 2,000 until 3, trading every 3 minutes.
+Environment="STEPS=08:40=500/60 08:45=1000/60 08:50=2500/60 08:55=4000/60 09:00=5000/60 10:00=2000/180 15:00=end"
+ExecStartPre=+/usr/bin/python3 /srv/brightside/current/server/loadtest/loadtest.py setup
+ExecStart=/usr/bin/node /srv/brightside/current/server/loadtest/players.mjs /run/brightside-loadtest/config.json
+ExecStopPost=+/usr/bin/python3 /srv/brightside/current/server/loadtest/loadtest.py cleanup
+TimeoutStartSec=5min
+TimeoutStopSec=20min
+MemoryMax=1G
+OOMScoreAdjust=900
+NoNewPrivileges=yes
+ProtectHome=yes

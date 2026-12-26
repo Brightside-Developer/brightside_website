@@ -16,8 +16,10 @@ chown -R brightside: "$new"
 as() { runuser -u brightside -- env HOME="$new/.home" "$@"; }
 as mkdir "$new/.home"
 cd "$new"
-as npm ci --no-audit --no-fund
-as env $(sed -E 's/^([A-Z_]+)="(.*)"$/\1=\2/' /etc/brightside/build.env) npm run build
+as nice npm ci --no-audit --no-fund
+# Limited, so a build cannot slow down or crowd out the other programs here.
+limited() { systemd-run --scope --quiet -p MemoryMax=3G -p CPUWeight=20 "$@"; }
+limited runuser -u brightside -- env HOME="$new/.home" $(sed -E 's/^([A-Z_]+)="(.*)"$/\1=\2/' /etc/brightside/build.env) npm run build
 rm -rf "$new/.home"
 [ -d $base/venv ] || python3 -m venv $base/venv
 $base/venv/bin/pip install -q -r scripts/requirements-updater.txt

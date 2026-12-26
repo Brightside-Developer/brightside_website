@@ -1,0 +1,11 @@
+[Unit]
+Description=Brightside load test, once
+
+[Timer]
+OnCalendar=2026-12-28 08:35:00 America/Chicago
+AccuracySec=1s
+# If the server is off at that time, the test does not start later by surprise.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

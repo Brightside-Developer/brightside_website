@@ -144,10 +144,13 @@ class PriceTests(Base):
 
     def test_missing_stock_becomes_untradable_then_recovers(self):
         up = self.make(["A", "B"], {"A": quote("A")})
-        for _ in range(4):
+        marked = lambda: [r for t, rows in self.store.upserts if t == "stocks" for r in rows if r.get("is_tradable") is False]
+        for _ in range(pu.MISSES_BEFORE_UNTRADABLE - 1):
             up.price_pass()
-        marks = [r for t, rows in self.store.upserts if t == "stocks" for r in rows if r.get("is_tradable") is False]
-        self.assertEqual(marks, [{"symbol": "B", "is_tradable": False}])
+        self.assertEqual(marked(), [])
+        up.price_pass()
+        up.price_pass()
+        self.assertEqual(marked(), [{"symbol": "B", "is_tradable": False}])
         self.yahoo.data["B"] = quote("B")
         up.price_pass()
         self.assertIn("B", self.store.written())
@@ -233,7 +236,7 @@ class ScheduleTests(Base):
         up = self.make()
         self.store.split = ["B"]
         self.day(up, "2026-12-28T05:00:00", 24)
-        self.assertEqual(self.yahoo.calls, 83)  # 82 passes from 14:30 to 21:15, then one closing pass
+        self.assertEqual(self.yahoo.calls, 411)  # one a minute from 14:30 to 21:19, then one closing pass
         saves = [a for n, a in self.store.calls if n == "save_closes"]
         self.assertEqual([(s["p_date"], s["p_closes"]["A"]) for s in saves], [("2026-12-28", [10.0, 8.0])])
         self.assertEqual([list(a["p_history"]) for n, a in self.store.calls if n == "replace_history"], [["B"]])

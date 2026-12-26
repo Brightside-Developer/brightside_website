@@ -1,0 +1,11 @@
+[Unit]
+Description=Watches the server during a Brightside load test and shuts Brightside down if it is overloaded
+
+[Service]
+ExecStart=/usr/bin/python3 /srv/brightside/current/server/loadtest/loadtest.py guard
+Environment=PYTHONUNBUFFERED=1
+# It must still work when the server is struggling.
+Nice=-15
+CPUWeight=1000
+OOMScoreAdjust=-900
+MemoryMin=64M

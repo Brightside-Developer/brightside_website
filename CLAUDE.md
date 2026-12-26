@@ -109,7 +109,7 @@ The navbar uses Framer Motion. **Do not use Tailwind's `left-1/2 -translate-x-1/
 
 ### Stock price updater (Python)
 
-`scripts/price_updater.py` prices every Nasdaq company stock and S&P 500 stock (`scripts/sp500.txt`, updated by hand) from Yahoo's bulk quote endpoint every 5 minutes in market hours. After each pass it fills waiting orders, applies stock splits, dividends and mergers, recalculates portfolio values and closes shorts past the limit; after the close it saves `stock_history`. At 10 PM Central it reprices the day's team trades with Yahoo's one-minute prices. Trading stops if it stops for 15 minutes. `scripts/update_prices.py` is the retired version.
+`scripts/price_updater.py` prices every Nasdaq company stock and S&P 500 stock (`scripts/sp500.txt`, updated by hand) from Yahoo's bulk quote endpoint every minute in market hours. After each pass it fills waiting orders, applies stock splits, dividends and mergers, recalculates portfolio values and closes shorts past the limit; after the close it saves `stock_history`. At 10 PM Central it reprices the day's team trades with Yahoo's one-minute prices. Trading stops if it stops for 15 minutes. `scripts/update_prices.py` is the retired version.
 
 ### Simulator subdomain
 

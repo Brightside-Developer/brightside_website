@@ -15,13 +15,13 @@ BEGIN
 END $$;
 
 -- ── Tables ────────────────────────────────────────────────────
--- Holds minors' birth dates, so browsers get no access at all.
+-- Holds minors' details, so browsers get no access at all.
 CREATE TABLE IF NOT EXISTS public.signups (
   id             BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   competition_id UUID        NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
   response_id    TEXT        NOT NULL UNIQUE CHECK (char_length(response_id) BETWEEN 1 AND 200),  -- Google's id, so a resent form is not added twice
   team           TEXT        NOT NULL,
-  members        JSONB       NOT NULL,             -- [{name, email, dob, state, guardian_ok}]
+  members        JSONB       NOT NULL,             -- [{name, email, age, state, guardian_ok}]
   status         TEXT        NOT NULL DEFAULT 'review' CHECK (status IN ('review', 'added', 'rejected')),
   problems       TEXT[]      NOT NULL DEFAULT '{}',
   team_id        UUID        REFERENCES public.competition_teams(id) ON DELETE SET NULL,
@@ -52,45 +52,52 @@ ALTER TABLE public.member_links ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.signups, public.member_links FROM anon, authenticated;
 
 -- ── Checking a form ───────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public._to_date(p_text TEXT)
-RETURNS DATE LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $$
-BEGIN
-  IF p_text !~ '^\d{4}-\d{2}-\d{2}$' THEN RETURN NULL; END IF;
-  RETURN make_date(left(p_text, 4)::INT, substr(p_text, 6, 2)::INT, right(p_text, 2)::INT);
-EXCEPTION WHEN OTHERS THEN RETURN NULL;
-END $$;
+-- The form asks for an age in years, as typed text.
+CREATE OR REPLACE FUNCTION public._to_age(p_text TEXT)
+RETURNS INTEGER LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT CASE WHEN p_text ~ '^\d{1,3}(\.\d{1,5})?$' THEN floor(p_text::NUMERIC)::INTEGER END
+$$;
+
+-- People type their state: "Texas", "texas" and "TX" are the same. NULL means it is not a US state.
+CREATE OR REPLACE FUNCTION public._to_state(p_text TEXT)
+RETURNS TEXT LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT s.name FROM (VALUES
+    ('AL','Alabama'),('AK','Alaska'),('AZ','Arizona'),('AR','Arkansas'),('CA','California'),('CO','Colorado'),('CT','Connecticut'),('DE','Delaware'),
+    ('DC','District of Columbia'),('WASHINGTONDC','District of Columbia'),('FL','Florida'),('GA','Georgia'),('HI','Hawaii'),('ID','Idaho'),('IL','Illinois'),('IN','Indiana'),('IA','Iowa'),
+    ('KS','Kansas'),('KY','Kentucky'),('LA','Louisiana'),('ME','Maine'),('MD','Maryland'),('MA','Massachusetts'),('MI','Michigan'),('MN','Minnesota'),('MS','Mississippi'),
+    ('MO','Missouri'),('MT','Montana'),('NE','Nebraska'),('NV','Nevada'),('NH','New Hampshire'),('NJ','New Jersey'),('NM','New Mexico'),('NY','New York'),('NC','North Carolina'),
+    ('ND','North Dakota'),('OH','Ohio'),('OK','Oklahoma'),('OR','Oregon'),('PA','Pennsylvania'),('RI','Rhode Island'),('SC','South Carolina'),('SD','South Dakota'),
+    ('TN','Tennessee'),('TX','Texas'),('UT','Utah'),('VT','Vermont'),('VA','Virginia'),('WA','Washington'),('WV','West Virginia'),('WI','Wisconsin'),('WY','Wyoming')) s(code, name)
+  CROSS JOIN (SELECT upper(regexp_replace(coalesce(p_text, ''), '[^[:alpha:]]', '', 'g')) AS typed) t
+  WHERE t.typed IN (s.code, upper(replace(s.name, ' ', ''))) LIMIT 1
+$$;
 
 CREATE OR REPLACE FUNCTION public._clean_members(p_members JSONB)
 RETURNS JSONB LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object(
       'name',  left(regexp_replace(btrim(coalesce(v ->> 'name', '')), '\s+', ' ', 'g'), 100),
       'email', left(lower(btrim(coalesce(v ->> 'email', ''))), 200),
-      'dob',   left(btrim(coalesce(v ->> 'dob', '')), 20),
-      'state', left(btrim(coalesce(v ->> 'state', '')), 60),
+      'age',   left(btrim(coalesce(v ->> 'age', '')), 20),
+      'state', coalesce(public._to_state(v ->> 'state'), left(btrim(coalesce(v ->> 'state', '')), 60)),
       'guardian_ok', coalesce(v -> 'guardian_ok' = 'true'::JSONB, false)) ORDER BY n), '[]')
   FROM jsonb_array_elements(CASE jsonb_typeof(p_members) WHEN 'array' THEN p_members ELSE '[]' END) WITH ORDINALITY AS m(v, n) WHERE n <= 3
 $$;
 
--- An age from 5 to 12 is a child. Below 5 is a typing mistake, such as this year's date.
+-- An age from 5 to 12 is a child. Below 5 is a typing mistake.
 CREATE OR REPLACE FUNCTION public._has_child(p_members JSONB)
 RETURNS BOOLEAN LANGUAGE sql STABLE SET search_path = '' AS $$
-  SELECT coalesce(bool_or(extract(YEAR FROM age(public._today(), public._to_date(v ->> 'dob'))) BETWEEN 5 AND 12), false) FROM jsonb_array_elements(p_members) v
+  SELECT coalesce(bool_or(public._to_age(v ->> 'age') BETWEEN 5 AND 12), false) FROM jsonb_array_elements(p_members) v
 $$;
 
 -- Everything an admin must fix before the team can be added. Empty means it is fine.
--- p_different_people: an admin has checked that a matching name and birth date is not the same person.
+-- p_different_people: an admin has checked that a matching name, age and state is not the same person.
 CREATE OR REPLACE FUNCTION public._signup_problems(p_competition_id UUID, p_team TEXT, p_members JSONB, p_different_people BOOLEAN)
 RETURNS TEXT[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
-  c_states CONSTANT TEXT[] := ARRAY['Alabama','Alaska','Arizona','Arkansas','California','Colorado','Connecticut','Delaware','District of Columbia','Florida','Georgia','Hawaii','Idaho',
-    'Illinois','Indiana','Iowa','Kansas','Kentucky','Louisiana','Maine','Maryland','Massachusetts','Michigan','Minnesota','Mississippi','Missouri','Montana','Nebraska','Nevada',
-    'New Hampshire','New Jersey','New Mexico','New York','North Carolina','North Dakota','Ohio','Oklahoma','Oregon','Pennsylvania','Rhode Island','South Carolina','South Dakota',
-    'Tennessee','Texas','Utah','Vermont','Virginia','Washington','West Virginia','Wisconsin','Wyoming'];
   c_link  CONSTANT TEXT := '(://|www\.|[[:alnum:]]\.[[:alpha:]]{2,})';  -- names go into our emails, so they must not contain web addresses
   v_out   TEXT[] := '{}';
   v_comp  public.competitions%ROWTYPE;
   m       RECORD;
-  v_dob   DATE;
   v_age   INTEGER;
   v_who   TEXT;
   v_other TEXT;
@@ -105,7 +112,7 @@ BEGIN
   END IF;
   IF jsonb_array_length(p_members) NOT BETWEEN 1 AND 2 THEN RETURN v_out || 'A team needs 1 or 2 people.'::TEXT; END IF;
 
-  FOR m IN SELECT n, v ->> 'name' AS name, v ->> 'email' AS email, v ->> 'dob' AS dob, v ->> 'state' AS state, (v ->> 'guardian_ok')::BOOLEAN AS guardian_ok
+  FOR m IN SELECT n, v ->> 'name' AS name, v ->> 'email' AS email, v ->> 'age' AS age, v ->> 'state' AS state, (v ->> 'guardian_ok')::BOOLEAN AS guardian_ok
            FROM jsonb_array_elements(p_members) WITH ORDINALITY AS x(v, n) LOOP
     v_who := format('Person %s: ', m.n);
     IF m.name = '' THEN v_out := v_out || (v_who || 'the name is missing.');
@@ -115,21 +122,21 @@ BEGIN
     ELSIF EXISTS (SELECT 1 FROM public.team_members t WHERE t.competition_id = p_competition_id AND t.email = m.email) THEN
       v_out := v_out || (v_who || 'this email is already on a team.');
     END IF;
-    IF NOT m.state = ANY (c_states) THEN v_out := v_out || (v_who || 'the state is missing or is not a US state.'); END IF;
+    IF public._to_state(m.state) IS NULL THEN v_out := v_out || (v_who || 'the state is missing or is not a US state.'); END IF;
 
-    v_dob := public._to_date(m.dob);
-    v_age := extract(YEAR FROM age(public._today(), v_dob));
-    IF v_dob IS NULL OR v_age < 5 OR v_age > 110 THEN v_out := v_out || (v_who || 'the birth date does not look right.');
+    v_age := public._to_age(m.age);
+    IF v_age IS NULL OR v_age < 5 OR v_age > 110 THEN v_out := v_out || (v_who || 'the age does not look right.');
     ELSE
       IF v_age < 13 THEN v_out := v_out || (v_who || 'is under 13.'); END IF;
-      IF extract(YEAR FROM age(v_comp.start_date, v_dob)) > 21 THEN v_out := v_out || (v_who || format('is over 21 on %s.', v_comp.start_date)); END IF;
+      -- Their age today. Someone who turns 22 before the start gets through, so winners' birth dates are checked before a prize is paid.
+      IF v_age > 21 THEN v_out := v_out || (v_who || 'is over 21.'); END IF;
       IF v_age < (CASE WHEN m.state IN ('Alabama', 'Nebraska') THEN 19 WHEN m.state = 'Mississippi' THEN 21 ELSE 18 END) AND NOT m.guardian_ok THEN
         v_out := v_out || (v_who || 'is a minor without a parent or guardian''s permission.');
       END IF;
       IF NOT p_different_people THEN
         SELECT t.name INTO v_other FROM public.signups s JOIN public.competition_teams t ON t.id = s.team_id CROSS JOIN LATERAL jsonb_array_elements(s.members) o
-          WHERE s.competition_id = p_competition_id AND lower(o ->> 'name') = lower(m.name) AND o ->> 'dob' = m.dob LIMIT 1;
-        IF FOUND THEN v_out := v_out || (v_who || format('same name and birth date as someone on the team "%s".', v_other)); END IF;
+          WHERE s.competition_id = p_competition_id AND lower(o ->> 'name') = lower(m.name) AND o ->> 'state' = m.state AND abs(public._to_age(o ->> 'age') - v_age) <= 1 LIMIT 1;
+        IF FOUND THEN v_out := v_out || (v_who || format('same name, age and state as someone on the team "%s".', v_other)); END IF;
       END IF;
     END IF;
   END LOOP;
@@ -330,7 +337,7 @@ DO $$
 DECLARE f REGPROCEDURE;
 BEGIN
   FOR f IN SELECT p.oid::REGPROCEDURE FROM pg_proc p WHERE p.pronamespace = 'public'::REGNAMESPACE AND p.proname = ANY (ARRAY[
-    '_to_date', '_clean_members', '_has_child', '_signup_problems', '_settle_signup', 'receive_signup', 'claim_links', 'save_link', 'finish_link', 'check_link', 'use_link', 'undo_link', 'renew_link',
+    '_to_age', '_to_state', '_clean_members', '_has_child', '_signup_problems', '_settle_signup', 'receive_signup', 'claim_links', 'save_link', 'finish_link', 'check_link', 'use_link', 'undo_link', 'renew_link',
     'admin_signups', 'admin_fix_signup', 'admin_reject_signup', 'admin_send_link', 'admin_list_teams'])
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);

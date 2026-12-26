@@ -61,6 +61,9 @@ CREATE TRIGGER on_auth_user_upsert AFTER INSERT OR UPDATE ON auth.users FOR EACH
 SQL
 
 echo "5/6 Comparing row counts"
+# A table that Supabase does not have has nothing to compare. Our migrations add it below.
+missing=$(for t in $TABLES; do echo "SELECT '$t' WHERE to_regclass('$t') IS NULL;"; done | src psql -qAt)
+for t in $missing; do echo "    $t is not in Supabase"; TABLES=$(echo " $TABLES " | sed "s/ $t / /"); done
 query=$(count)
 src psql -qAt -F' ' -c "$query" | sort > "$work/theirs"
 sql -d brightside -F' ' -c "$query" | sort > "$work/ours"
@@ -68,7 +71,9 @@ paste -d' ' "$work/theirs" "$work/ours" | awk '{ ok = ($2 == $4) ? "same" : "DIF
   { echo "The counts differ. If Supabase is still in use, this can be a change made during the copy."; [ -n "${ALLOW_DIFFERENT:-}" ] || exit 1; }
 
 echo "6/6 Adding our migrations"
-for f in ../supabase/migrations/2026122*.sql; do echo "    $(basename "$f")"; sql -d brightside < "$f" > /dev/null; done
+new=$(ls ../supabase/migrations/2026122*.sql)
+[[ " $missing " != *course_progress* ]] || new="../supabase/migrations/20261207_course_progress.sql $new"
+for f in $new; do echo "    $(basename "$f")"; sql -d brightside < "$f" > /dev/null; done
 sql -d brightside -c "ANALYZE"
 for s in $SERVICES; do systemctl start "$s"; done
 echo "Done. Everyone must sign in again, with the same password as before."

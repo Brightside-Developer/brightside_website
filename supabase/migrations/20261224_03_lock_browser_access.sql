@@ -45,7 +45,7 @@ CREATE POLICY "Users read own comp portfolio"
 
 -- Join codes are no longer used. The column stays, but browsers can't read it.
 REVOKE SELECT ON public.competitions FROM anon, authenticated;
-GRANT SELECT (id, name, description, start_date, end_date, starting_cash, status, visibility, admin_user_id, prize_info, created_at)
+GRANT SELECT (id, name, start_date, end_date, starting_cash, status, visibility, admin_user_id, created_at)
   ON public.competitions TO anon, authenticated;
 
 DROP FUNCTION IF EXISTS public.get_main_leaderboard();

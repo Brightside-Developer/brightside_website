@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Creates an account for each new team member and emails them a link to set their password.
 
-Sends slowly on purpose: a new Azure email domain may send only 100 emails an hour until Microsoft raises the limit.
+Sends slowly on purpose: when a new domain suddenly sends a lot, its emails land in spam. EMAILS_PER_HOUR sets the speed.
 Needs supabase/migrations/20261225_02_signups.sql. Settings (environment variables):
   API_URL, API_SECRET_KEY      required; as for price_updater.py
   SITE_URL                     required; https://www.brightsidefinance.org

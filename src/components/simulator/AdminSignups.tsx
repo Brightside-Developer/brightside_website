@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { button, card, danger, head, input, link, muted, title, when } from './adminStyles';
 
-interface Member { name: string; email: string; dob: string; state: string; guardian_ok: boolean }
+interface Member { name: string; email: string; age: string; state: string; guardian_ok: boolean }
 interface Held { id: number; team: string; members: Member[]; problems: string[]; created_at: string }
 interface Overview {
   added: number; queued: number; sent: number; used: number; review_total: number;
@@ -13,7 +13,7 @@ interface Overview {
   failed: { team_id: string; slot: number; team: string; name: string; email: string; error: string | null }[];
 }
 
-const FIELDS = [['name', 'Name'], ['email', 'Email'], ['dob', 'Birth date'], ['state', 'State']] as const;
+const FIELDS = [['name', 'Name'], ['email', 'Email'], ['age', 'Age'], ['state', 'State']] as const;
 
 function HeldSignup({ signup, onDone }: { signup: Held; onDone: () => void }) {
   const [team, setTeam] = useState(signup.team);
@@ -51,8 +51,8 @@ function HeldSignup({ signup, onDone }: { signup: Held; onDone: () => void }) {
         <div key={i} className="flex flex-wrap items-center gap-2 mb-2">
           <span className={`${muted} w-14`}>Person {i + 1}</span>
           {FIELDS.map(([key, label]) => (
-            <input key={key} aria-label={`Person ${i + 1} ${label}`} type={key === 'dob' ? 'date' : 'text'} value={m[key]} placeholder={label}
-              onChange={e => change(i, { [key]: e.target.value })} className={`${input} ${key === 'email' ? 'w-56' : 'w-36'}`} />
+            <input key={key} aria-label={`Person ${i + 1} ${label}`} value={m[key]} placeholder={label}
+              onChange={e => change(i, { [key]: e.target.value })} className={`${input} ${{ name: 'w-36', email: 'w-56', age: 'w-16', state: 'w-36' }[key]}`} />
           ))}
           <label className={`${muted} flex items-center gap-1.5`}>
             <input type="checkbox" checked={m.guardian_ok} onChange={e => change(i, { guardian_ok: e.target.checked })} /> Parent gave permission
@@ -62,7 +62,7 @@ function HeldSignup({ signup, onDone }: { signup: Held; onDone: () => void }) {
       ))}
       <div className="flex flex-wrap items-center gap-4 mt-3">
         <button onClick={save} disabled={busy} className={button}>{busy ? 'Saving…' : 'Save and add team'}</button>
-        {problems.some(p => p.includes('same name and birth date')) && (
+        {problems.some(p => p.includes('same name, age and state')) && (
           <label className={`${muted} flex items-center gap-1.5`}>
             <input type="checkbox" checked={differentPeople} onChange={e => setDifferentPeople(e.target.checked)} /> I checked: these are different people
           </label>

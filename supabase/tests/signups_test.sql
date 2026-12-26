@@ -12,9 +12,9 @@ GRANT SELECT, INSERT, DELETE ON auth.sessions TO service_role;
 \ir ../migrations/20261225_02_signups.sql
 DELETE FROM pending_orders; DELETE FROM portfolio_log; DELETE FROM competition_teams;
 
--- p(name, email, age, state, permission): one person, that many years old today.
+-- p(name, email, age, state, permission): one person, that many years old.
 CREATE FUNCTION p(n TEXT, e TEXT, y NUMERIC DEFAULT 20, s TEXT DEFAULT 'Texas', g BOOLEAN DEFAULT false) RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER AS
-  $$ SELECT jsonb_build_object('name', n, 'email', e, 'dob', (_today() - (y * 365.25)::INT - 2)::TEXT, 'state', s, 'guardian_ok', g) $$;
+  $$ SELECT jsonb_build_object('name', n, 'email', e, 'age', y::TEXT, 'state', s, 'guardian_ok', g) $$;
 CREATE FUNCTION send(r TEXT, t TEXT, VARIADIC m JSONB[]) RETURNS TEXT LANGUAGE sql AS $$ SELECT receive_signup('10000000-0000-0000-0000-000000000001', r, t, to_jsonb(m)) $$;
 CREATE FUNCTION why(r TEXT) RETURNS TEXT LANGUAGE sql SECURITY DEFINER AS $$ SELECT array_to_string(problems, ' ') FROM signups WHERE response_id = r $$;
 CREATE FUNCTION sid(r TEXT) RETURNS BIGINT LANGUAGE sql SECURITY DEFINER AS $$ SELECT id FROM signups WHERE response_id = r $$;
@@ -26,7 +26,7 @@ END $$;
 
 SET ROLE service_role;
 -- ── Good forms ──
-SELECT t_ok('team of two', send('r1', '  Bull   Market ', p('Ana  Li', ' U1@X.org '), p('Bo', 'new@x.org', 16, 'Ohio', true)) = 'added');
+SELECT t_ok('team of two', send('r1', '  Bull   Market ', p('Ana  Li', ' U1@X.org '), p('Bo', 'new@x.org', 16, 'oh', true)) = 'added');
 SELECT t_ok('name and email are cleaned', (SELECT name FROM competition_teams) = 'Bull Market' AND (SELECT array_agg(full_name || '/' || email ORDER BY slot) FROM team_members) = '{"Ana Li/u1@x.org",Bo/new@x.org}');
 SELECT t_ok('starts with the full cash', (SELECT cash = 100000 AND total_value = 100000 FROM competition_teams));
 SELECT t_ok('same form again', send('r1', 'Other', p('X', 'x@x.org')) = 'added');
@@ -47,16 +47,22 @@ SELECT held('same email', 'Both people have the same email.', 'T', p('D', 'd@x.o
 SELECT held('minor', 'Person 1: is a minor without a parent or guardian''s permission.', 'T', p('D', 'd@x.org', 17));
 SELECT held('minor at 18 in Alabama', 'Person 1: is a minor without a parent or guardian''s permission.', 'T', p('D', 'd@x.org', 18, 'Alabama'));
 SELECT held('minor at 20 in Mississippi', 'Person 1: is a minor without a parent or guardian''s permission.', 'T', p('D', 'd@x.org', 20, 'Mississippi'));
-SELECT t_ok('over 21', send('old', 'T', p('D', 'd@x.org', 22.5)) = 'review');
-SELECT t_ok('over 21, reason', why('old') LIKE 'Person 1: is over 21 on %');
-SELECT held('typed this year', 'Person 1: the birth date does not look right.', 'T', p('D', 'd@x.org', 0.5));
-SELECT held('not a date', 'Person 1: the birth date does not look right.', 'T', p('D', 'd@x.org') || '{"dob": "2009-02-31"}');
-SELECT held('same person', 'Person 1: same name and birth date as someone on the team "Solo".', 'T', p('CY', 'cy2@x.org', 13.1, 'Texas', true));
+SELECT held('over 21', 'Person 1: is over 21.', 'T', p('D', 'd@x.org', 22));
+SELECT held('typed 0', 'Person 1: the age does not look right.', 'T', p('D', 'd@x.org', 0.5));
+SELECT held('not an age', 'Person 1: the age does not look right.', 'T', p('D', 'd@x.org') || '{"age": "2009"}');
+SELECT held('no age', 'Person 1: the age does not look right.', 'T', p('D', 'd@x.org') || '{"age": "sixteen"}');
+SELECT held('same person', 'Person 1: same name, age and state as someone on the team "Solo".', 'T', p('CY', 'cy2@x.org', 14, 'TX', true));
+SELECT held('minor in typed Alabama', 'Person 1: is a minor without a parent or guardian''s permission.', 'T', p('D', 'd@x.org', 18, ' al. '));
+SELECT held('not in the US', 'Person 1: the state is missing or is not a US state.', 'T', p('D', 'd@x.org', 20, 'Ontario'));
 SELECT t_ok('odd shapes do not fail', receive_signup('10000000-0000-0000-0000-000000000001', 'odd', NULL, '{"a": 1}') = 'review' AND receive_signup('10000000-0000-0000-0000-000000000001', 'odd2', 'T', '["x", null, {"guardian_ok": "yes"}]') = 'review');
 SELECT t_ok('ended', receive_signup('10000000-0000-0000-0000-000000000004', 'ended', 'T', jsonb_build_array(p('D', 'd@x.org'))) = 'review');
 SELECT t_ok('ended, reason', why('ended') = 'This competition has ended.');
 SELECT t_err('unknown competition', $$SELECT receive_signup(gen_random_uuid(), 'zz', 'T', '[]')$$, 'Competition not found.');
 
+RESET ROLE;
+SELECT t_ok('typed states', (SELECT array_agg(_to_state(v) ORDER BY n) = '{Texas,Texas,New York,New York,District of Columbia,District of Columbia,District of Columbia,Washington,NULL,NULL}'
+  FROM unnest('{"tx","TEXAS "," new  york","N.Y.","D.C.","Washington, DC","district of columbia","washington","",USA}'::TEXT[]) WITH ORDINALITY AS x(v, n)) IS TRUE);
+SET ROLE service_role;
 -- ── Under 13: nothing about them is kept ──
 SELECT t_ok('under 13', send('kid', 'Kids', p('Zed', 'zed@x.org', 12.5, 'Texas', true), p('Yan', 'yan@x.org')) = 'too_young');
 SELECT t_ok('no details kept', (SELECT status = 'rejected' AND members = '[]' FROM signups WHERE response_id = 'kid') AND NOT EXISTS (SELECT 1 FROM signups WHERE signups::TEXT ~* 'zed|yan@') AND NOT EXISTS (SELECT 1 FROM competition_teams WHERE name = 'Kids'));

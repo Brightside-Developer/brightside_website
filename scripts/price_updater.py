@@ -44,13 +44,13 @@ CENTRAL = ZoneInfo("America/Chicago")
 QUOTE_BATCH = 200           # stocks per quote request
 SPARK_BATCH = 20            # Yahoo's limit per history request
 REQUEST_GAP = 1.0           # seconds between Yahoo requests
-PASS_INTERVAL = 300         # seconds between price passes in market hours
+PASS_INTERVAL = 60          # seconds between price passes in market hours
 SETTLE = timedelta(minutes=20)       # official closing prices arrive a little after the close
 LIST_LEAD = timedelta(minutes=90)    # refresh the stock list this long before the open
 STALE_AFTER = timedelta(minutes=10)  # alert when no good pass has finished for this long
 GOOD_COVERAGE = 0.98
 MIN_STOCKS = 3000
-MISSES_BEFORE_UNTRADABLE = 3
+MISSES_BEFORE_UNTRADABLE = 15        # price passes in a row, so about 15 minutes
 CHECK_HOUR = 22                      # nightly price check, Central time
 CHECK_RETRY = timedelta(minutes=30)
 CHECK_TRIES = 3                      # per night; what is left is tried again the next night
@@ -608,7 +608,8 @@ def main():
             log.exception("Step failed")
             up.alert("error", f"Price updater error: {type(e).__name__}: {str(e)[:200]}")
             time.sleep(30)
-        time.sleep(0.1 if up.repairs and time.monotonic() >= up.blocked_until else 5)
+        due = (next_pass - utcnow()).total_seconds()
+        time.sleep(0.1 if up.repairs and time.monotonic() >= up.blocked_until else due if 0 < due < 5 else 5)
 
 
 if __name__ == "__main__":

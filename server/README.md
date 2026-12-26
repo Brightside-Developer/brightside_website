@@ -1,6 +1,8 @@
 # Running Brightside on our own server
 
-One Ubuntu 24.04 server runs everything:
+One Ubuntu 24.04 server runs everything. It also runs Afterglow and Afterglow One, so never replace `/etc/caddy/Caddyfile`, never restart `caddy` (use `sudo systemctl reload caddy`), and leave the other files in `/etc/caddy/sites` alone.
+
+These programs are ours, except that `caddy` is shared:
 
 | Program | What it does | Address on the server |
 |---|---|---|
@@ -18,9 +20,9 @@ One Ubuntu 24.04 server runs everything:
 These files were tested on a Mac, except the ones that need Linux: `setup.sh`, `deploy.sh`, the `systemd` files and the upload in `backup.sh`. Expect to fix small things the first time.
 
 ## First setup
-1. Copy the code to the server, then: `sudo ADMIN_IP=<your IP> ./server/setup.sh`
-2. In Azure, open ports 80 and 443 to everyone, and 22 only to your IP.
-3. Fill in `/etc/brightside/settings.env`. Use the test address first. Then: `sudo ./server/configure.sh`
+1. Copy the code to the server, then: `sudo ./server/setup.sh`. It leaves the other sites, the firewall and SSH as they are, and ends by checking that no other program was stopped or restarted. On an empty server, use `sudo ADMIN_IP=<your IP> ./server/setup.sh`, which also sets up the firewall.
+2. In Azure, ports 80 and 443 must be open to everyone. Port 22 is best limited to the addresses of the people who manage the server.
+3. Fill in `/etc/brightside/settings.env`. Use the test address first. Then: `sudo ./server/configure.sh`. It adds `/etc/caddy/sites/brightside.caddy` and takes it out again if Caddy does not accept it.
 4. Check that Yahoo answers this server, before anything else. `<folder>` is any empty folder:
    `python3 -m venv <folder> && <folder>/bin/pip install -r scripts/requirements-updater.txt && <folder>/bin/python -c "from yfinance import Ticker; print(Ticker('AAPL').fast_info.last_price)"`
    This proves only that it is not blocked outright. The full test is a day of the updater running.
@@ -30,7 +32,7 @@ These files were tested on a Mac, except the ones that need Linux: `setup.sh`, `
 6. In Google Cloud, add `https://api.brightsidefinance.org/auth/v1/callback` as an allowed redirect address.
 7. Copy the data from Supabase: `sudo ./server/import.sh`
 8. Start everything:
-   `sudo systemctl enable --now brightside-rest brightside-auth && sudo systemctl enable caddy brightside-web brightside-backup.timer && sudo systemctl restart caddy && sudo ./server/deploy.sh .`
+   `sudo systemctl enable --now brightside-rest brightside-auth && sudo systemctl enable brightside-web brightside-backup.timer && sudo ./server/deploy.sh .`
 9. Start the updater: `sudo systemctl enable --now brightside-updater`
 10. Start the emails only when real people should get them: `sudo systemctl enable --now brightside-mailer`
 
@@ -52,10 +54,19 @@ This replaces live data, so trades made after the backup are lost.
 Google Form, then `/api/signups`, then the database checks it. Good teams are added at once. The rest wait under "Sign-ups" in the simulator's admin tab.
 The mailer then creates each account and emails a link that works once, for 7 days.
 
-- To make the form, follow the steps at the top of `google-form/Code.gs`.
+- To connect the form, follow the steps at the top of `google-form/Code.gs`.
 - The competition's id: `sudo -u postgres psql -d brightside -c "SELECT id, name, start_date FROM competitions"`
 - To stop sign-ups, close the form in Google. To stop emails, stop `brightside-mailer`. Nothing is lost: they wait.
-- Azure lets a new domain send 100 emails an hour. Ask Microsoft for more early, then raise `EMAILS_PER_HOUR`.
+- Emails go through Resend. Start slowly with a new domain, then raise `EMAILS_PER_HOUR`.
+
+## Load test
+Fake players use a separate competition on this server's own database, and are removed at the end. Never run it once real players are here.
+
+- `brightside-loadtest.timer` starts it once, at the time in `systemd/brightside-loadtest.timer`. The number of players through the day is `STEPS` in `systemd/brightside-loadtest.service`.
+- `brightside-guard` watches the server meanwhile and runs `off.sh` if a limit is passed. The limits are at the top of `loadtest/loadtest.py`. If the guard stops, the test stops.
+- Results are in `/srv/brightside/load-tests/<date>/`: read `summary.md` first. `SHUTDOWN.txt` is there only after an automatic shutdown, and says why.
+- Cancel it: `sudo systemctl disable --now brightside-loadtest.timer`. Stop a running test: `sudo systemctl stop brightside-loadtest`.
+- Turn all of Brightside off: `sudo /srv/brightside/current/server/off.sh`. Turn it on again: `on.sh` in the same folder. Other sites are not touched.
 
 ## When something is wrong
 - What is running: `systemctl status 'brightside-*' caddy postgresql`
